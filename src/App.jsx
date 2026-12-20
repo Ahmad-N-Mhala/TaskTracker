@@ -1,0 +1,549 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { api, getStoredToken, setStoredToken } from './api/client';
+import AuthScreen from './components/AuthScreen';
+import TopNav from './components/TopNav';
+import Sidebar from './components/Sidebar';
+import BoardView from './components/BoardView';
+import BacklogView from './components/BacklogView';
+import ListView from './components/ListView';
+import SummaryView from './components/SummaryView';
+import TimelineView from './components/TimelineView';
+import ReportsView from './components/ReportsView';
+import ProjectSettingsView from './components/ProjectSettingsView';
+import DeletedTasksView from './components/DeletedTasksView';
+import EmailSettingsView from './components/EmailSettingsView';
+import EmailLogsView from './components/EmailLogsView';
+import YourWorkView from './components/YourWorkView';
+import UserManagementView from './components/UserManagementView';
+import IssueDetailModal from './components/IssueDetailModal';
+import { CreateIssueModal, CreateProjectModal, CreateSpaceModal } from './components/CreateModals';
+
+export default function App() {
+  const [authChecked, setAuthChecked] = useState(false);
+  const [currentUser, setCurrentUser] = useState(null);
+
+  const [users, setUsers] = useState([]);
+  const [spaces, setSpaces] = useState([]);
+  const [projects, setProjects] = useState([]);
+  const [sprints, setSprints] = useState([]);
+  const [projectLabels, setProjectLabels] = useState([]);
+  const [projectFields, setProjectFields] = useState([]);
+  const [recentActivity, setRecentActivity] = useState([]);
+  const [allIssues, setAllIssues] = useState([]);
+  const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  const [activeProject, setActiveProject] = useState(null);
+  const [activeView, setActiveView] = useState('board');
+  const [activeTopSection, setActiveTopSection] = useState('project');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
+  const [searchQuery, setSearchQuery] = useState(
+    () => new URLSearchParams(window.location.search).get('q') || ''
+  );
+  const [selectedIssueId, setSelectedIssueId] = useState(null);
+
+  const buildPagePath = useCallback(
+    (section = activeTopSection, proj = activeProject, view = activeView) => {
+      if (section === 'your-work') return '/your-work';
+      if (section === 'admin-users') return '/admin/users';
+      if (section === 'admin-deleted') return '/admin/deleted-tasks';
+      if (section === 'admin-email') return '/admin/email';
+      if (section === 'admin-email-logs') return '/admin/email-logs';
+      if (proj) return `/projects/${proj.key}/${view}`;
+      return '/';
+    },
+    [activeTopSection, activeProject, activeView]
+  );
+
+  const navigateTo = useCallback(
+    (section, proj, view, replace = false) => {
+      setActiveTopSection(section);
+      if (proj) setActiveProject(proj);
+      if (view) setActiveView(view);
+      const path = buildPagePath(section, proj, view);
+      const nextUrl = path + window.location.search;
+      if (window.location.pathname + window.location.search !== nextUrl) {
+        if (replace) window.history.replaceState({}, '', nextUrl);
+        else window.history.pushState({}, '', nextUrl);
+      }
+    },
+    [buildPagePath]
+  );
+
+  const handleSearchChange = useCallback((value) => {
+    setSearchQuery(value);
+    const url = new URL(window.location.href);
+    if (value && value.trim()) {
+      url.searchParams.set('q', value);
+    } else {
+      url.searchParams.delete('q');
+    }
+    window.history.replaceState(window.history.state, '', url.pathname + url.search);
+  }, []);
+
+  const openIssue = useCallback(
+    (idOrKey, issuesList = allIssues, projectsList = projects) => {
+      if (!idOrKey) {
+        setSelectedIssueId(null);
+        const pagePath = buildPagePath();
+        const nextUrl = pagePath + window.location.search;
+        if (window.location.pathname + window.location.search !== nextUrl) {
+          window.history.pushState({}, '', nextUrl);
+        }
+        return;
+      }
+      const found = issuesList.find(
+        (i) => i.id === idOrKey || i.issue_key.toUpperCase() === String(idOrKey).toUpperCase()
+      );
+      if (found) {
+        setSelectedIssueId(found.id);
+        const proj = projectsList.find((p) => p.id === found.project_id);
+        if (proj) setActiveProject(proj);
+        const targetUrl = `/browse/${found.issue_key}${window.location.search}`;
+        if (window.location.pathname + window.location.search !== targetUrl) {
+          window.history.pushState({ issueId: found.id }, '', targetUrl);
+        }
+      } else {
+        setSelectedIssueId(idOrKey);
+      }
+    },
+    [allIssues, projects, buildPagePath]
+  );
+
+  const [showCreateIssue, setShowCreateIssue] = useState(false);
+  const [showCreateProject, setShowCreateProject] = useState(false);
+  const [showCreateSpace, setShowCreateSpace] = useState(false);
+
+  const refreshData = useCallback(async () => {
+    const [boot, issues, notifRes] = await Promise.all([
+      api.bootstrap(),
+      api.listIssues(),
+      api.getNotifications().catch(() => ({ notifications: [], unreadCount: 0 })),
+    ]);
+    setUsers(boot.users);
+    setSpaces(boot.spaces);
+    setProjects(boot.projects);
+    setSprints(boot.sprints);
+    setProjectLabels(boot.projectLabels || []);
+    setProjectFields(boot.projectFields || []);
+    setRecentActivity(boot.recentActivity);
+    setAllIssues(issues);
+    setNotifications(notifRes.notifications || []);
+    setUnreadCount(notifRes.unreadCount || 0);
+
+    const pathname = window.location.pathname;
+    const issueMatch = pathname.match(/^\/(?:browse|issues)\/([^/]+)\/?$/i);
+    const projMatch = pathname.match(/^\/projects\/([^/]+)(?:\/([^/]+))?\/?$/i);
+
+    let resolvedProject = boot.projects[0] || null;
+
+    if (pathname === '/your-work') {
+      setActiveTopSection('your-work');
+    } else if (pathname === '/admin/users') {
+      setActiveTopSection('admin-users');
+    } else if (pathname === '/admin/deleted-tasks') {
+      setActiveTopSection('admin-deleted');
+    } else if (pathname === '/admin/email') {
+      setActiveTopSection('admin-email');
+    } else if (pathname === '/admin/email-logs') {
+      setActiveTopSection('admin-email-logs');
+    } else if (projMatch) {
+      const pKey = decodeURIComponent(projMatch[1]).toUpperCase();
+      const vName = (projMatch[2] || 'board').toLowerCase();
+      const matchedProj = boot.projects.find((p) => p.key.toUpperCase() === pKey);
+      if (matchedProj) resolvedProject = matchedProj;
+      setActiveTopSection('project');
+      if (['board', 'backlog', 'list', 'timeline', 'summary', 'reports', 'settings'].includes(vName)) {
+        setActiveView(vName);
+      }
+    } else if (issueMatch) {
+      const keyOrId = decodeURIComponent(issueMatch[1]);
+      const found = issues.find(
+        (i) => i.id === keyOrId || i.issue_key.toUpperCase() === keyOrId.toUpperCase()
+      );
+      if (found) {
+        setSelectedIssueId(found.id);
+        const proj = boot.projects.find((p) => p.id === found.project_id);
+        if (proj) resolvedProject = proj;
+      }
+    } else if (resolvedProject && pathname === '/') {
+      window.history.replaceState({}, '', `/projects/${resolvedProject.key}/board${window.location.search}`);
+    }
+
+    setActiveProject((prev) => {
+      if (projMatch || issueMatch) return resolvedProject;
+      if (prev && boot.projects.some((p) => p.id === prev.id)) {
+        return boot.projects.find((p) => p.id === prev.id);
+      }
+      return resolvedProject;
+    });
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const params = new URLSearchParams(window.location.search);
+      setSearchQuery(params.get('q') || '');
+      const pathname = window.location.pathname;
+      const issueMatch = pathname.match(/^\/(?:browse|issues)\/([^/]+)\/?$/i);
+      const projMatch = pathname.match(/^\/projects\/([^/]+)(?:\/([^/]+))?\/?$/i);
+
+      if (issueMatch) {
+        const keyOrId = decodeURIComponent(issueMatch[1]);
+        const found = allIssues.find(
+          (i) => i.id === keyOrId || i.issue_key.toUpperCase() === keyOrId.toUpperCase()
+        );
+        setSelectedIssueId(found ? found.id : null);
+        return;
+      }
+      setSelectedIssueId(null);
+
+      if (pathname === '/your-work') {
+        setActiveTopSection('your-work');
+      } else if (pathname === '/admin/users') {
+        setActiveTopSection('admin-users');
+      } else if (pathname === '/admin/deleted-tasks') {
+        setActiveTopSection('admin-deleted');
+      } else if (pathname === '/admin/email') {
+        setActiveTopSection('admin-email');
+      } else if (pathname === '/admin/email-logs') {
+        setActiveTopSection('admin-email-logs');
+      } else if (projMatch) {
+        const pKey = decodeURIComponent(projMatch[1]).toUpperCase();
+        const vName = (projMatch[2] || 'board').toLowerCase();
+        const matchedProj = projects.find((p) => p.key.toUpperCase() === pKey);
+        if (matchedProj) setActiveProject(matchedProj);
+        setActiveTopSection('project');
+        if (['board', 'backlog', 'list', 'timeline', 'summary', 'reports', 'settings'].includes(vName)) {
+          setActiveView(vName);
+        }
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [allIssues, projects]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    const timer = setInterval(async () => {
+      try {
+        const notifRes = await api.getNotifications();
+        setNotifications(notifRes.notifications || []);
+        setUnreadCount(notifRes.unreadCount || 0);
+      } catch {
+        // ignore background poll errors
+      }
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [currentUser]);
+
+  useEffect(() => {
+    const init = async () => {
+      if (getStoredToken()) {
+        try {
+          const res = await api.me();
+          setCurrentUser(res.user);
+          await refreshData();
+        } catch {
+          setStoredToken('');
+          setCurrentUser(null);
+        }
+      }
+      setAuthChecked(true);
+    };
+    init();
+  }, [refreshData]);
+
+  const handleAuthenticated = async (user) => {
+    setCurrentUser(user);
+    await refreshData();
+  };
+
+  const handleLogout = async () => {
+    try {
+      await api.logout();
+    } catch {
+      // ignore
+    }
+    setStoredToken('');
+    setCurrentUser(null);
+    setSelectedIssueId(null);
+  };
+
+  const projectIssues = useMemo(() => {
+    if (!activeProject) return [];
+    return allIssues.filter((i) => i.project_id === activeProject.id);
+  }, [allIssues, activeProject]);
+
+  const searchResults = useMemo(() => {
+    if (!searchQuery.trim()) return [];
+    const q = searchQuery.toLowerCase();
+    return allIssues
+      .filter(
+        (i) =>
+          i.title.toLowerCase().includes(q) ||
+          i.issue_key.toLowerCase().includes(q) ||
+          (i.description || '').toLowerCase().includes(q)
+      )
+      .slice(0, 12);
+  }, [allIssues, searchQuery]);
+
+  const handleCreateIssue = async (payload) => {
+    await api.createIssue({
+      ...payload,
+      reporter_id: payload.reporter_id || currentUser?.id,
+    });
+    await refreshData();
+  };
+
+  const handleUpdateIssue = async (id, fields) => {
+    await api.updateIssue(id, fields);
+    await refreshData();
+  };
+
+  const handleCreateProject = async (payload) => {
+    const created = await api.createProject(payload);
+    await refreshData();
+    setActiveProject(created);
+    setActiveTopSection('project');
+    setActiveView('board');
+  };
+
+  const handleCreateSpace = async (payload) => {
+    await api.createSpace(payload);
+    await refreshData();
+  };
+
+  const handleCreateSprint = async (projectId) => {
+    await api.createSprint(projectId, {});
+    await refreshData();
+  };
+
+  const handleUpdateSprint = async (sprintId, payload) => {
+    await api.updateSprint(sprintId, payload);
+    await refreshData();
+  };
+
+  const handleCompleteSprint = async (sprint) => {
+    if (!window.confirm(`Complete "${sprint.name}"? Any unfinished issues will return to the Backlog.`)) {
+      return;
+    }
+    await api.updateSprint(sprint.id, { status: 'closed' });
+    await refreshData();
+  };
+
+  if (!authChecked) {
+    return (
+      <div className="h-screen flex items-center justify-center bg-white text-[#5E6C84] text-[14px]">
+        Loading TaskTracker...
+      </div>
+    );
+  }
+
+  if (!currentUser || window.location.pathname === '/reset-password' || window.location.pathname === '/forgot-password') {
+    return <AuthScreen onAuthenticated={handleAuthenticated} />;
+  }
+
+  return (
+    <div className="h-screen flex flex-col bg-white overflow-hidden">
+      <TopNav
+        currentUser={currentUser}
+        onLogout={handleLogout}
+        onOpenCreateIssue={() => setShowCreateIssue(true)}
+        searchQuery={searchQuery}
+        onSearchChange={handleSearchChange}
+        searchResults={searchResults}
+        onSelectIssue={(id) => {
+          openIssue(id);
+        }}
+        activeTopSection={activeTopSection}
+        onChangeTopSection={(sec) => navigateTo(sec, activeProject, activeView)}
+        notifications={notifications}
+        unreadCount={unreadCount}
+        onMarkNotificationRead={async (id) => {
+          await api.markNotificationRead(id);
+          setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: 1 } : n)));
+          setUnreadCount((c) => Math.max(0, c - 1));
+        }}
+        onMarkAllRead={async () => {
+          await api.markAllNotificationsRead();
+          setNotifications((prev) => prev.map((n) => ({ ...n, is_read: 1 })));
+          setUnreadCount(0);
+        }}
+      />
+
+      <div className="flex flex-1 min-h-0 overflow-hidden">
+        {activeTopSection === 'project' && (
+          <Sidebar
+            spaces={spaces}
+            projects={projects}
+            activeProject={activeProject}
+            onSelectProject={(proj) => {
+              navigateTo('project', proj, activeView);
+            }}
+            activeView={activeView}
+            onSelectView={(v) => navigateTo('project', activeProject, v)}
+            onOpenCreateSpace={() => setShowCreateSpace(true)}
+            onOpenCreateProject={() => setShowCreateProject(true)}
+            collapsed={sidebarCollapsed}
+            onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
+          />
+        )}
+
+        <main className="flex-1 overflow-y-auto bg-white">
+          {activeTopSection === 'admin-users' ? (
+            <UserManagementView
+              currentUser={currentUser}
+              projects={projects}
+              onUsersChanged={refreshData}
+            />
+          ) : activeTopSection === 'admin-deleted' ? (
+            <DeletedTasksView
+              currentUser={currentUser}
+              projects={projects}
+              users={users}
+              onRestored={refreshData}
+            />
+          ) : activeTopSection === 'admin-email' ? (
+            <EmailSettingsView currentUser={currentUser} />
+          ) : activeTopSection === 'admin-email-logs' ? (
+            <EmailLogsView currentUser={currentUser} />
+          ) : activeTopSection === 'your-work' ? (
+            <YourWorkView
+              currentUser={currentUser}
+              projects={projects}
+              allIssues={allIssues}
+              onSelectProject={(proj) => {
+                navigateTo('project', proj, 'board');
+              }}
+              onSelectIssue={openIssue}
+            />
+          ) : !activeProject ? (
+            <div className="p-12 text-center text-[#6B778C]">
+              No projects found. Create a project from the sidebar to get started.
+            </div>
+          ) : (
+            <>
+              {activeView === 'board' && (
+                <BoardView
+                  project={activeProject}
+                  issues={projectIssues}
+                  sprints={sprints}
+                  projectLabels={projectLabels}
+                  users={users}
+                  currentUser={currentUser}
+                  onSelectIssue={openIssue}
+                  onUpdateIssue={handleUpdateIssue}
+                  onQuickCreate={handleCreateIssue}
+                  onCompleteSprint={handleCompleteSprint}
+                />
+              )}
+              {activeView === 'backlog' && (
+                <BacklogView
+                  project={activeProject}
+                  issues={projectIssues}
+                  sprints={sprints}
+                  users={users}
+                  onSelectIssue={openIssue}
+                  onUpdateIssue={handleUpdateIssue}
+                  onQuickCreate={handleCreateIssue}
+                  onCreateSprint={handleCreateSprint}
+                  onUpdateSprint={handleUpdateSprint}
+                />
+              )}
+              {activeView === 'list' && (
+                <ListView
+                  project={activeProject}
+                  issues={projectIssues}
+                  users={users}
+                  onSelectIssue={openIssue}
+                  onUpdateIssue={handleUpdateIssue}
+                  onOpenCreateIssue={() => setShowCreateIssue(true)}
+                />
+              )}
+              {activeView === 'summary' && (
+                <SummaryView
+                  project={activeProject}
+                  issues={projectIssues}
+                  users={users}
+                  recentActivity={recentActivity}
+                  onSelectIssue={openIssue}
+                />
+              )}
+              {activeView === 'timeline' && (
+                <TimelineView
+                  project={activeProject}
+                  issues={projectIssues}
+                  users={users}
+                  onSelectIssue={openIssue}
+                  onUpdateIssue={handleUpdateIssue}
+                />
+              )}
+              {activeView === 'reports' && (
+                <ReportsView
+                  project={activeProject}
+                  projects={projects}
+                  sprints={sprints}
+                  allIssues={allIssues}
+                  users={users}
+                  currentUser={currentUser}
+                  projectLabels={projectLabels}
+                  projectFields={projectFields}
+                  onSelectIssue={openIssue}
+                />
+              )}
+              {activeView === 'settings' && (
+                <ProjectSettingsView
+                  project={activeProject}
+                  labels={projectLabels}
+                  fields={projectFields}
+                  onChanged={refreshData}
+                />
+              )}
+            </>
+          )}
+        </main>
+      </div>
+
+      {/* Modals */}
+      <IssueDetailModal
+        issueId={selectedIssueId}
+        onClose={() => openIssue(null)}
+        users={users}
+        sprints={sprints}
+        projectLabels={projectLabels}
+        projectFields={projectFields}
+        currentUser={currentUser}
+        onIssueUpdated={refreshData}
+        onIssueDeleted={refreshData}
+      />
+
+      <CreateIssueModal
+        open={showCreateIssue}
+        onClose={() => setShowCreateIssue(false)}
+        projects={projects}
+        activeProject={activeProject}
+        sprints={sprints}
+        projectLabels={projectLabels}
+        projectFields={projectFields}
+        users={users}
+        currentUser={currentUser}
+        onCreated={handleCreateIssue}
+      />
+
+      <CreateProjectModal
+        open={showCreateProject}
+        onClose={() => setShowCreateProject(false)}
+        spaces={spaces}
+        users={users}
+        onCreated={handleCreateProject}
+      />
+
+      <CreateSpaceModal
+        open={showCreateSpace}
+        onClose={() => setShowCreateSpace(false)}
+        onCreated={handleCreateSpace}
+      />
+    </div>
+  );
+}

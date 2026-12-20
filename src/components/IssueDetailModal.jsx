@@ -1,0 +1,976 @@
+import React, { useEffect, useState } from 'react';
+import {
+  X,
+  Trash2,
+  Plus,
+  Clock,
+  MessageSquare,
+  History,
+  CheckSquare,
+  Square,
+  Calendar,
+  GitBranch,
+  Copy,
+  Check,
+  ExternalLink,
+  Link2,
+} from 'lucide-react';
+import { api } from '../api/client';
+import {
+  ISSUE_TYPES,
+  PRIORITIES,
+  STATUSES,
+  STATUS_MAP,
+  formatDateTime,
+  formatMinutes,
+  getDueDateState,
+} from '../constants/jira';
+import { IssueTypeIcon, PriorityIcon, UserAvatar, LabelChip } from './Icons';
+import CreateBranchModal from './CreateBranchModal';
+
+export default function IssueDetailModal({
+  issueId,
+  onClose,
+  users,
+  sprints,
+  projectLabels = [],
+  projectFields = [],
+  currentUser,
+  onIssueUpdated,
+  onIssueDeleted,
+}) {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState('');
+  const [editingDesc, setEditingDesc] = useState(false);
+  const [descDraft, setDescDraft] = useState('');
+  const [activeTab, setActiveTab] = useState('comments');
+  const [commentBody, setCommentBody] = useState('');
+  const [workTime, setWorkTime] = useState('');
+  const [workDesc, setWorkDesc] = useState('');
+  const [workError, setWorkError] = useState('');
+  const [subtaskTitle, setSubtaskTitle] = useState('');
+  const [newLabel, setNewLabel] = useState('');
+  const [showCreateBranch, setShowCreateBranch] = useState(false);
+  const [copiedBranchId, setCopiedBranchId] = useState(null);
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  const load = async () => {
+    if (!issueId) return;
+    setLoading(true);
+    try {
+      const res = await api.getIssue(issueId);
+      setData(res);
+      setTitleDraft(res.issue.title);
+      setDescDraft(res.issue.description || '');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, [issueId]);
+
+  if (!issueId) return null;
+
+  const patch = async (fields) => {
+    const updated = await api.updateIssue(issueId, {
+      ...fields,
+      actor_id: currentUser?.id || 'u_ahmad',
+    });
+    await load();
+    onIssueUpdated?.(updated);
+  };
+
+  const handleSaveTitle = async () => {
+    setEditingTitle(false);
+    if (titleDraft.trim() && titleDraft.trim() !== data.issue.title) {
+      await patch({ title: titleDraft.trim() });
+    }
+  };
+
+  const handleSaveDesc = async () => {
+    setEditingDesc(false);
+    if (descDraft !== (data.issue.description || '')) {
+      await patch({ description: descDraft });
+    }
+  };
+
+  const handleAddComment = async (e) => {
+    e.preventDefault();
+    if (!commentBody.trim()) return;
+    await api.addComment(issueId, {
+      author_id: currentUser?.id || 'u_ahmad',
+      body: commentBody.trim(),
+    });
+    setCommentBody('');
+    await load();
+    onIssueUpdated?.();
+  };
+
+  const handleAddWorklog = async (e) => {
+    e.preventDefault();
+    setWorkError('');
+    try {
+      await api.addWorklog(issueId, {
+        author_id: currentUser?.id || 'u_ahmad',
+        time_spent: workTime,
+        description: workDesc,
+      });
+      setWorkTime('');
+      setWorkDesc('');
+      await load();
+      onIssueUpdated?.();
+    } catch (err) {
+      setWorkError(err.message);
+    }
+  };
+
+  const handleAddSubtask = async (e) => {
+    e.preventDefault();
+    if (!subtaskTitle.trim() || !data) return;
+    await api.createIssue({
+      project_id: data.issue.project_id,
+      parent_id: data.issue.id,
+      sprint_id: data.issue.sprint_id,
+      type: 'subtask',
+      title: subtaskTitle.trim(),
+      status: 'TODO',
+      reporter_id: currentUser?.id || 'u_ahmad',
+      actor_id: currentUser?.id || 'u_ahmad',
+    });
+    setSubtaskTitle('');
+    await load();
+    onIssueUpdated?.();
+  };
+
+  const handleToggleSubtask = async (sub) => {
+    await api.updateIssue(sub.id, {
+      status: sub.status === 'DONE' ? 'TODO' : 'DONE',
+      actor_id: currentUser?.id || 'u_ahmad',
+    });
+    await load();
+    onIssueUpdated?.();
+  };
+
+  const handleDelete = async () => {
+    if (!window.confirm(`Delete ${data?.issue?.issue_key}? This cannot be undone.`)) return;
+    await api.deleteIssue(issueId);
+    onIssueDeleted?.(issueId);
+    onClose();
+  };
+
+  const issue = data?.issue;
+  const projectSprints = issue
+    ? sprints.filter((s) => s.project_id === issue.project_id && s.status !== 'closed')
+    : [];
+  const availableLabels = issue ? projectLabels.filter((l) => l.project_id === issue.project_id) : [];
+  const availableFields = issue ? projectFields.filter((f) => f.project_id === issue.project_id) : [];
+  const totalLogged = (data?.worklogs || []).reduce((sum, w) => sum + w.time_spent_minutes, 0);
+  const dueState = issue ? getDueDateState(issue.due_date, issue.status) : null;
+  const st = issue ? STATUS_MAP[issue.status] || STATUS_MAP.TODO : STATUS_MAP.TODO;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-[#091E42]/55 flex items-start justify-center pt-8 pb-8 px-4 overflow-y-auto"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white w-full max-w-5xl rounded-[4px] shadow-2xl border border-[#DFE1E6] overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {loading || !issue ? (
+          <div className="p-12 text-center text-[#6B778C]">Loading issue details...</div>
+        ) : (
+          <>
+            {/* Top Bar */}
+            <div className="px-6 py-3.5 border-b border-[#DFE1E6] flex items-center justify-between gap-4 bg-[#FAFBFC]">
+              <div className="flex items-center gap-2 text-[13px] text-[#5E6C84] min-w-0">
+                <span className="truncate hidden sm:inline">{issue.space_name}</span>
+                <span className="hidden sm:inline">/</span>
+                <span className="truncate">{issue.project_name}</span>
+                <span>/</span>
+                <div className="flex items-center gap-1.5">
+                  <IssueTypeIcon type={issue.type} size={14} />
+                  <select
+                    value={issue.type}
+                    onChange={(e) => patch({ type: e.target.value })}
+                    className="font-mono text-[13px] font-semibold text-[#172B4D] bg-transparent hover:bg-[#EBECF0] rounded px-1 py-0.5 cursor-pointer focus:outline-none"
+                  >
+                    {ISSUE_TYPES.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {issue.issue_key} ({t.label})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  onClick={() => {
+                    const url = `${window.location.origin}/browse/${issue.issue_key}`;
+                    navigator.clipboard?.writeText(url);
+                    setCopiedLink(true);
+                    setTimeout(() => setCopiedLink(false), 1800);
+                  }}
+                  title={`Copy link (/browse/${issue.issue_key})`}
+                  className="px-2.5 py-1 rounded-[4px] hover:bg-[#EBECF0] text-[#42526E] text-[12px] font-medium flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  {copiedLink ? <Check size={14} className="text-[#00875A]" /> : <Link2 size={14} />}
+                  <span>{copiedLink ? 'Copied!' : 'Copy link'}</span>
+                </button>
+                <button
+                  onClick={handleDelete}
+                  title="Delete issue"
+                  className="p-1.5 rounded hover:bg-[#FFEBE6] text-[#5E6C84] hover:text-[#BF2600] transition cursor-pointer"
+                >
+                  <Trash2 size={16} />
+                </button>
+                <button
+                  onClick={onClose}
+                  title="Close"
+                  className="p-1.5 rounded hover:bg-[#EBECF0] text-[#42526E] transition cursor-pointer"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+
+            {/* Body */}
+            <div className="grid grid-cols-1 lg:grid-cols-12">
+              {/* Left Column */}
+              <div className="lg:col-span-7 p-6 space-y-6 border-b lg:border-b-0 lg:border-r border-[#DFE1E6]">
+                {/* Title */}
+                {editingTitle ? (
+                  <div className="space-y-2">
+                    <input
+                      type="text"
+                      autoFocus
+                      value={titleDraft}
+                      onChange={(e) => setTitleDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleSaveTitle();
+                        if (e.key === 'Escape') setEditingTitle(false);
+                      }}
+                      className="w-full text-[20px] font-semibold text-[#172B4D] px-2.5 py-1.5 border border-[#4C9AFF] rounded-[3px] focus:outline-none"
+                    />
+                    <div className="flex gap-2">
+                      <button
+                        onClick={handleSaveTitle}
+                        className="px-3 py-1 bg-[#0052CC] text-white text-[12px] font-semibold rounded cursor-pointer"
+                      >
+                        Save
+                      </button>
+                      <button
+                        onClick={() => {
+                          setTitleDraft(issue.title);
+                          setEditingTitle(false);
+                        }}
+                        className="px-3 py-1 text-[12px] text-[#42526E] hover:bg-[#EBECF0] rounded cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <h2
+                    onClick={() => setEditingTitle(true)}
+                    className="text-[20px] font-semibold text-[#172B4D] leading-snug hover:bg-[#F4F5F7] rounded px-1.5 py-1 -mx-1.5 cursor-text"
+                  >
+                    {issue.title}
+                  </h2>
+                )}
+
+                {/* Description */}
+                <div>
+                  <h4 className="text-[13px] font-semibold text-[#172B4D] mb-1.5">Description</h4>
+                  {editingDesc ? (
+                    <div className="space-y-2">
+                      <textarea
+                        rows={5}
+                        autoFocus
+                        value={descDraft}
+                        onChange={(e) => setDescDraft(e.target.value)}
+                        className="w-full p-2.5 text-[13.5px] border border-[#4C9AFF] rounded-[3px] focus:outline-none"
+                        placeholder="Add a description..."
+                      />
+                      <div className="flex gap-2">
+                        <button
+                          onClick={handleSaveDesc}
+                          className="px-3 py-1 bg-[#0052CC] text-white text-[12px] font-semibold rounded cursor-pointer"
+                        >
+                          Save
+                        </button>
+                        <button
+                          onClick={() => {
+                            setDescDraft(issue.description || '');
+                            setEditingDesc(false);
+                          }}
+                          className="px-3 py-1 text-[12px] text-[#42526E] hover:bg-[#EBECF0] rounded cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div
+                      onClick={() => setEditingDesc(true)}
+                      className="text-[13.5px] text-[#172B4D] whitespace-pre-wrap rounded-[3px] p-2 -mx-2 hover:bg-[#F4F5F7] cursor-text min-h-[56px]"
+                    >
+                      {issue.description ? (
+                        issue.description
+                      ) : (
+                        <span className="text-[#6B778C]">Click to add a description...</span>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Subtasks */}
+                {issue.type !== 'subtask' && (
+                  <div>
+                    <div className="flex items-center justify-between mb-2">
+                      <h4 className="text-[13px] font-semibold text-[#172B4D]">
+                        Subtasks ({data.subtasks.filter((s) => s.status === 'DONE').length}/{data.subtasks.length})
+                      </h4>
+                    </div>
+                    <div className="space-y-1.5 mb-2">
+                      {data.subtasks.map((sub) => (
+                        <div
+                          key={sub.id}
+                          className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px]"
+                        >
+                          <button
+                            onClick={() => handleToggleSubtask(sub)}
+                            className="flex items-center gap-2 text-left min-w-0 cursor-pointer"
+                          >
+                            {sub.status === 'DONE' ? (
+                              <CheckSquare size={15} className="text-[#00875A] shrink-0" />
+                            ) : (
+                              <Square size={15} className="text-[#6B778C] shrink-0" />
+                            )}
+                            <span className="font-mono text-[11.5px] text-[#5E6C84] shrink-0">
+                              {sub.issue_key}
+                            </span>
+                            <span
+                              className={`text-[13px] truncate ${
+                                sub.status === 'DONE' ? 'line-through text-[#6B778C]' : 'text-[#172B4D]'
+                              }`}
+                            >
+                              {sub.title}
+                            </span>
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+
+                    <form onSubmit={handleAddSubtask} className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={subtaskTitle}
+                        onChange={(e) => setSubtaskTitle(e.target.value)}
+                        placeholder="Add a subtask..."
+                        className="flex-1 h-8 px-2.5 text-[12.5px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px] focus:bg-white focus:border-[#4C9AFF] focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        className="h-8 px-2.5 bg-[#F4F5F7] hover:bg-[#EBECF0] text-[#42526E] text-[12px] font-medium rounded-[3px] border border-[#DFE1E6] flex items-center gap-1 cursor-pointer"
+                      >
+                        <Plus size={13} /> Add
+                      </button>
+                    </form>
+                  </div>
+                )}
+
+                {/* Activity Tabs: Comments, History, Worklog */}
+                <div>
+                  <div className="flex items-center gap-1 border-b border-[#DFE1E6] mb-4">
+                    <button
+                      onClick={() => setActiveTab('comments')}
+                      className={`px-3 py-2 text-[13px] font-medium border-b-2 flex items-center gap-1.5 cursor-pointer ${
+                        activeTab === 'comments'
+                          ? 'border-[#0052CC] text-[#0052CC]'
+                          : 'border-transparent text-[#5E6C84] hover:text-[#172B4D]'
+                      }`}
+                    >
+                      <MessageSquare size={14} />
+                      Comments ({data.comments.length})
+                    </button>
+                    <button
+                      onClick={() => setActiveTab('history')}
+                      className={`px-3 py-2 text-[13px] font-medium border-b-2 flex items-center gap-1.5 cursor-pointer ${
+                        activeTab === 'history'
+                          ? 'border-[#0052CC] text-[#0052CC]'
+                          : 'border-transparent text-[#5E6C84] hover:text-[#172B4D]'
+                      }`}
+                    >
+                      <History size={14} />
+                      History ({data.activity.length})
+                    </button>
+                    <button
+                      onClick={() => setActiveTab('worklog')}
+                      className={`px-3 py-2 text-[13px] font-medium border-b-2 flex items-center gap-1.5 cursor-pointer ${
+                        activeTab === 'worklog'
+                          ? 'border-[#0052CC] text-[#0052CC]'
+                          : 'border-transparent text-[#5E6C84] hover:text-[#172B4D]'
+                      }`}
+                    >
+                      <Clock size={14} />
+                      Work log ({formatMinutes(totalLogged)})
+                    </button>
+                  </div>
+
+                  {activeTab === 'comments' && (
+                    <div className="space-y-4">
+                      <form onSubmit={handleAddComment} className="flex items-start gap-2.5">
+                        <UserAvatar user={currentUser} size={28} />
+                        <div className="flex-1 space-y-2">
+                          <textarea
+                            rows={2}
+                            value={commentBody}
+                            onChange={(e) => setCommentBody(e.target.value)}
+                            placeholder="Add a comment..."
+                            className="w-full p-2.5 text-[13px] border border-[#DFE1E6] rounded-[3px] focus:border-[#4C9AFF] focus:outline-none"
+                          />
+                          {commentBody.trim() && (
+                            <button
+                              type="submit"
+                              className="px-3 py-1 bg-[#0052CC] hover:bg-[#0747A6] text-white text-[12.5px] font-semibold rounded-[3px] cursor-pointer"
+                            >
+                              Save
+                            </button>
+                          )}
+                        </div>
+                      </form>
+
+                      <div className="space-y-3">
+                        {data.comments.map((c) => (
+                          <div key={c.id} className="flex items-start gap-2.5">
+                            <UserAvatar
+                              user={{
+                                name: c.author_name,
+                                initials: c.author_initials,
+                                avatar_color: c.author_color,
+                              }}
+                              size={28}
+                            />
+                            <div className="flex-1 bg-[#FAFBFC] border border-[#EBECF0] rounded-[4px] px-3 py-2">
+                              <div className="flex items-center justify-between gap-2 mb-1">
+                                <span className="text-[12.5px] font-semibold text-[#172B4D]">
+                                  {c.author_name}
+                                </span>
+                                <span className="text-[11px] text-[#6B778C]">
+                                  {formatDateTime(c.created_at)}
+                                </span>
+                              </div>
+                              <p className="text-[13px] text-[#172B4D] whitespace-pre-wrap">{c.body}</p>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {activeTab === 'history' && (
+                    <div className="space-y-2.5 max-h-72 overflow-y-auto">
+                      {data.activity.map((log) => (
+                        <div key={log.id} className="flex items-start gap-2.5 text-[12.5px] py-1">
+                          <UserAvatar
+                            user={
+                              log.actor_name
+                                ? {
+                                    name: log.actor_name,
+                                    initials: log.actor_initials,
+                                    avatar_color: log.actor_color,
+                                  }
+                                : null
+                            }
+                            size={22}
+                          />
+                          <div>
+                            <span className="font-semibold text-[#172B4D]">
+                              {log.actor_name || 'Someone'}
+                            </span>{' '}
+                            {log.action === 'created' && 'created this issue'}
+                            {log.action === 'updated' && (
+                              <>
+                                updated <span className="font-medium">{log.field?.replace('_id', '')}</span>{' '}
+                                from <span className="line-through text-[#6B778C]">{log.old_value}</span> to{' '}
+                                <span className="font-semibold">{log.new_value}</span>
+                              </>
+                            )}
+                            {log.action === 'commented' && 'added a comment'}
+                            {log.action === 'logged_work' && (
+                              <>
+                                logged <span className="font-semibold">{log.new_value}</span> of work
+                              </>
+                            )}
+                            {log.action === 'created_branch' && (
+                              <>
+                                created GitHub branch{' '}
+                                <span className="font-mono font-semibold text-[#0052CC]">{log.new_value}</span> from{' '}
+                                <span className="font-mono">{log.old_value}</span>
+                              </>
+                            )}
+                            <div className="text-[11px] text-[#6B778C]">{formatDateTime(log.created_at)}</div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {activeTab === 'worklog' && (
+                    <div className="space-y-4">
+                      <form onSubmit={handleAddWorklog} className="bg-[#FAFBFC] border border-[#DFE1E6] rounded-[4px] p-3 space-y-2.5">
+                        <div className="text-[12px] font-semibold text-[#42526E]">Log Time Spent</div>
+                        {workError && <div className="text-[12px] text-[#BF2600]">{workError}</div>}
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <input
+                            type="text"
+                            value={workTime}
+                            onChange={(e) => setWorkTime(e.target.value)}
+                            placeholder="e.g. 2h 30m, 45m"
+                            className="h-8 px-2.5 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[3px]"
+                          />
+                          <input
+                            type="text"
+                            value={workDesc}
+                            onChange={(e) => setWorkDesc(e.target.value)}
+                            placeholder="Work description..."
+                            className="sm:col-span-2 h-8 px-2.5 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[3px]"
+                          />
+                        </div>
+                        <button
+                          type="submit"
+                          className="px-3 py-1 bg-[#0052CC] hover:bg-[#0747A6] text-white text-[12px] font-semibold rounded-[3px] cursor-pointer"
+                        >
+                          Log work
+                        </button>
+                      </form>
+
+                      <div className="space-y-2">
+                        {data.worklogs.map((w) => (
+                          <div
+                            key={w.id}
+                            className="flex items-center justify-between gap-3 px-3 py-2 border border-[#EBECF0] rounded-[3px]"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <UserAvatar
+                                user={{
+                                  name: w.author_name,
+                                  initials: w.author_initials,
+                                  avatar_color: w.author_color,
+                                }}
+                                size={22}
+                              />
+                              <div className="min-w-0">
+                                <div className="text-[12.5px] text-[#172B4D]">
+                                  <span className="font-semibold">{w.author_name}</span> logged{' '}
+                                  <span className="font-semibold text-[#0052CC]">{w.time_spent_display}</span>
+                                </div>
+                                {w.description && (
+                                  <div className="text-[12px] text-[#5E6C84] truncate">{w.description}</div>
+                                )}
+                              </div>
+                            </div>
+                            <span className="text-[11px] text-[#6B778C] shrink-0">
+                              {formatDateTime(w.created_at)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Right Column: Details */}
+              <div className="lg:col-span-5 p-6 bg-[#FAFBFC] space-y-4">
+                {/* Status */}
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5E6C84] mb-1.5">
+                    Status
+                  </label>
+                  <select
+                    value={issue.status}
+                    onChange={(e) => patch({ status: e.target.value })}
+                    className={`h-8 px-3 rounded-[3px] text-[12px] font-bold cursor-pointer focus:outline-none ${st.bg} ${st.text}`}
+                  >
+                    {STATUSES.map((s) => (
+                      <option key={s.id} value={s.id} className="bg-white text-[#172B4D]">
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="border border-[#DFE1E6] rounded-[4px] bg-white divide-y divide-[#EBECF0]">
+                  {/* Assignee */}
+                  <div className="p-3 flex items-center justify-between gap-2">
+                    <span className="text-[12.5px] font-semibold text-[#5E6C84]">Assignee</span>
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={issue.assignee_id || ''}
+                        onChange={(e) => patch({ assignee_id: e.target.value || null })}
+                        className="text-[13px] text-[#172B4D] bg-transparent hover:bg-[#F4F5F7] rounded px-1.5 py-1 cursor-pointer focus:outline-none"
+                      >
+                        <option value="">Unassigned</option>
+                        {users.map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.name}
+                          </option>
+                        ))}
+                      </select>
+                      {currentUser && issue.assignee_id !== currentUser.id && (
+                        <button
+                          onClick={() => patch({ assignee_id: currentUser.id })}
+                          className="text-[11px] text-[#0052CC] hover:underline cursor-pointer"
+                        >
+                          Me
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Reporter */}
+                  <div className="p-3 flex items-center justify-between gap-2">
+                    <span className="text-[12.5px] font-semibold text-[#5E6C84]">Reporter</span>
+                    <select
+                      value={issue.reporter_id || ''}
+                      onChange={(e) => patch({ reporter_id: e.target.value || null })}
+                      className="text-[13px] text-[#172B4D] bg-transparent hover:bg-[#F4F5F7] rounded px-1.5 py-1 cursor-pointer focus:outline-none"
+                    >
+                      {users.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Priority */}
+                  <div className="p-3 flex items-center justify-between gap-2">
+                    <span className="text-[12.5px] font-semibold text-[#5E6C84]">Priority</span>
+                    <div className="flex items-center gap-1.5">
+                      <PriorityIcon priority={issue.priority} size={15} />
+                      <select
+                        value={issue.priority}
+                        onChange={(e) => patch({ priority: e.target.value })}
+                        className="text-[13px] text-[#172B4D] bg-transparent hover:bg-[#F4F5F7] rounded px-1.5 py-1 cursor-pointer focus:outline-none"
+                      >
+                        {PRIORITIES.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Deadline / Due Date */}
+                  <div className="p-3 flex items-center justify-between gap-2">
+                    <span className="text-[12.5px] font-semibold text-[#5E6C84] flex items-center gap-1">
+                      <Calendar size={13} />
+                      Deadline
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {dueState?.variant === 'overdue' && (
+                        <span className="text-[10.5px] font-bold px-1.5 py-0.5 rounded bg-[#FFEBE6] text-[#BF2600]">
+                          OVERDUE
+                        </span>
+                      )}
+                      <input
+                        type="date"
+                        value={issue.due_date || ''}
+                        onChange={(e) => patch({ due_date: e.target.value || null })}
+                        className="text-[12.5px] text-[#172B4D] border border-[#DFE1E6] rounded px-2 py-1 bg-white"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Start Date */}
+                  <div className="p-3 flex items-center justify-between gap-2">
+                    <span className="text-[12.5px] font-semibold text-[#5E6C84]">Start Date</span>
+                    <input
+                      type="date"
+                      value={issue.start_date || ''}
+                      onChange={(e) => patch({ start_date: e.target.value || null })}
+                      className="text-[12.5px] text-[#172B4D] border border-[#DFE1E6] rounded px-2 py-1 bg-white"
+                    />
+                  </div>
+
+                  {/* Creation Date */}
+                  <div className="p-3 flex items-center justify-between gap-2">
+                    <span className="text-[12.5px] font-semibold text-[#5E6C84]">Creation Date</span>
+                    <span className="text-[12.5px] text-[#172B4D] font-medium">
+                      {formatDateTime(issue.created_at)}
+                    </span>
+                  </div>
+
+                  {/* Sprint */}
+                  <div className="p-3 flex items-center justify-between gap-2">
+                    <span className="text-[12.5px] font-semibold text-[#5E6C84]">Sprint</span>
+                    <select
+                      value={issue.sprint_id || ''}
+                      onChange={(e) => patch({ sprint_id: e.target.value || null })}
+                      className="text-[13px] text-[#172B4D] bg-transparent hover:bg-[#F4F5F7] rounded px-1.5 py-1 cursor-pointer focus:outline-none max-w-[170px]"
+                    >
+                      <option value="">Backlog</option>
+                      {projectSprints.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Working Hours */}
+                  <div className="p-3 flex items-center justify-between gap-2">
+                    <span className="text-[12.5px] font-semibold text-[#5E6C84]">Working Hours</span>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.5"
+                        value={issue.working_hours ?? ''}
+                        onChange={(e) =>
+                          patch({ working_hours: e.target.value === '' ? null : Number(e.target.value) })
+                        }
+                        placeholder="—"
+                        className="w-20 text-right text-[13px] border border-[#DFE1E6] rounded px-2 py-0.5 bg-white"
+                      />
+                      <span className="text-[12px] text-[#6B778C]">hrs</span>
+                    </div>
+                  </div>
+
+                  {/* Story Points */}
+                  <div className="p-3 flex items-center justify-between gap-2">
+                    <span className="text-[12.5px] font-semibold text-[#5E6C84]">Story Points</span>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      value={issue.story_points ?? ''}
+                      onChange={(e) =>
+                        patch({ story_points: e.target.value === '' ? null : Number(e.target.value) })
+                      }
+                      placeholder="—"
+                      className="w-16 text-right text-[13px] border border-[#DFE1E6] rounded px-2 py-0.5 bg-white"
+                    />
+                  </div>
+
+                  {/* Custom Project Fields */}
+                  {availableFields.map((fld) => {
+                    const val = (issue.custom_fields || {})[fld.id] ?? '';
+                    const updateCustom = (nextVal) =>
+                      patch({ custom_fields: { ...(issue.custom_fields || {}), [fld.id]: nextVal } });
+                    return (
+                      <div key={fld.id} className="p-3 flex items-center justify-between gap-2">
+                        <span className="text-[12.5px] font-semibold text-[#5E6C84]">{fld.name}</span>
+                        {fld.field_type === 'select' ? (
+                          <select
+                            value={val}
+                            onChange={(e) => updateCustom(e.target.value)}
+                            className="text-[13px] text-[#172B4D] bg-transparent hover:bg-[#F4F5F7] rounded px-1.5 py-1 cursor-pointer focus:outline-none max-w-[170px]"
+                          >
+                            <option value="">None</option>
+                            {(fld.options || []).map((opt) => (
+                              <option key={opt} value={opt}>
+                                {opt}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <input
+                            type={fld.field_type === 'number' ? 'number' : fld.field_type === 'date' ? 'date' : 'text'}
+                            defaultValue={val}
+                            onBlur={(e) => {
+                              if (e.target.value !== String(val)) updateCustom(e.target.value);
+                            }}
+                            placeholder="—"
+                            className="w-40 text-right text-[12.5px] border border-[#DFE1E6] rounded px-2 py-1 bg-white"
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  {/* Labels */}
+                  <div className="p-3 space-y-2">
+                    <span className="block text-[12.5px] font-semibold text-[#5E6C84]">Labels</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(issue.labels || []).map((lbl) => {
+                        const meta = availableLabels.find((l) => l.name === lbl);
+                        return (
+                          <LabelChip
+                            key={lbl}
+                            name={lbl}
+                            color={meta?.color || '#42526E'}
+                            onRemove={() => patch({ labels: issue.labels.filter((l) => l !== lbl) })}
+                          />
+                        );
+                      })}
+                    </div>
+
+                    {availableLabels.length > 0 && (
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          if (!e.target.value) return;
+                          const next = Array.from(new Set([...(issue.labels || []), e.target.value]));
+                          patch({ labels: next });
+                        }}
+                        className="w-full h-7 px-2 text-[12px] border border-[#DFE1E6] rounded bg-white text-[#42526E]"
+                      >
+                        <option value="">Select from project labels...</option>
+                        {availableLabels
+                          .filter((l) => !(issue.labels || []).includes(l.name))
+                          .map((l) => (
+                            <option key={l.id} value={l.name}>
+                              {l.name}
+                            </option>
+                          ))}
+                      </select>
+                    )}
+
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (!newLabel.trim()) return;
+                        const name = newLabel.trim();
+                        setNewLabel('');
+                        if (!availableLabels.some((l) => l.name === name)) {
+                          await api.createLabel(issue.project_id, { name }).catch(() => {});
+                        }
+                        const next = Array.from(new Set([...(issue.labels || []), name]));
+                        await patch({ labels: next });
+                      }}
+                      className="flex gap-1.5"
+                    >
+                      <input
+                        type="text"
+                        value={newLabel}
+                        onChange={(e) => setNewLabel(e.target.value)}
+                        placeholder="Create or add label..."
+                        className="flex-1 h-7 px-2 text-[12px] border border-[#DFE1E6] rounded bg-white"
+                      />
+                      <button
+                        type="submit"
+                        className="px-2 h-7 text-[11.5px] bg-[#F4F5F7] hover:bg-[#EBECF0] border border-[#DFE1E6] rounded cursor-pointer"
+                      >
+                        Add
+                      </button>
+                    </form>
+                  </div>
+                </div>
+
+                {/* Development (GitHub Branches) */}
+                <div className="border border-[#DFE1E6] rounded-[4px] bg-white p-3 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[12.5px] font-semibold text-[#172B4D] flex items-center gap-1.5">
+                      <GitBranch size={14} className="text-[#0052CC]" />
+                      Development
+                    </span>
+                    <button
+                      onClick={() => setShowCreateBranch(true)}
+                      className="text-[12px] font-semibold text-[#0052CC] hover:bg-[#DEEBFF] px-2 py-1 rounded-[3px] flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus size={12} />
+                      Create branch
+                    </button>
+                  </div>
+
+                  {(data.branches || []).length === 0 ? (
+                    <div className="text-[12px] text-[#6B778C]">
+                      No branches linked yet. Create a GitHub branch to start development.
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {data.branches.map((b) => (
+                        <div
+                          key={b.id}
+                          className="p-2 rounded-[3px] bg-[#FAFBFC] border border-[#EBECF0] space-y-1"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <a
+                              href={b.branch_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="font-mono text-[12px] font-medium text-[#0052CC] hover:underline truncate flex items-center gap-1"
+                            >
+                              {b.branch_name}
+                              <ExternalLink size={10} className="shrink-0" />
+                            </a>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                onClick={() => {
+                                  navigator.clipboard?.writeText(`git checkout -b ${b.branch_name}`);
+                                  setCopiedBranchId(b.id);
+                                  setTimeout(() => setCopiedBranchId(null), 1500);
+                                }}
+                                title="Copy git checkout -b command"
+                                className="p-1 rounded hover:bg-[#EBECF0] text-[#5E6C84] cursor-pointer"
+                              >
+                                {copiedBranchId === b.id ? (
+                                  <Check size={12} className="text-[#00875A]" />
+                                ) : (
+                                  <Copy size={12} />
+                                )}
+                              </button>
+                              <button
+                                onClick={async () => {
+                                  await api.deleteBranch(b.id);
+                                  await load();
+                                  onIssueUpdated?.();
+                                }}
+                                title="Remove branch"
+                                className="p-1 rounded hover:bg-[#FFEBE6] text-[#5E6C84] hover:text-[#BF2600] cursor-pointer"
+                              >
+                                <Trash2 size={11} />
+                              </button>
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between text-[10.5px] text-[#6B778C]">
+                            <span>{b.repo}</span>
+                            <span
+                              className={`px-1.5 py-0.2 rounded font-medium ${
+                                b.synced_to_github
+                                  ? 'bg-[#E3FCEF] text-[#006644]'
+                                  : 'bg-[#EBECF0] text-[#42526E]'
+                              }`}
+                            >
+                              {b.synced_to_github ? 'GitHub Synced' : 'Local Tracked'}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="text-[11.5px] text-[#6B778C] space-y-0.5 pt-1">
+                  <div className="font-mono text-[11px]">ID: {issue.id} • /browse/{issue.issue_key}</div>
+                  <div>Created {formatDateTime(issue.created_at)}</div>
+                  <div>Updated {formatDateTime(issue.updated_at)}</div>
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+
+      <CreateBranchModal
+        open={showCreateBranch}
+        onClose={() => setShowCreateBranch(false)}
+        issue={issue}
+        onCreated={async () => {
+          await load();
+          onIssueUpdated?.();
+        }}
+      />
+    </div>
+  );
+}
