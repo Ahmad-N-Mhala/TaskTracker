@@ -9,8 +9,11 @@ import {
   FileSpreadsheet,
 } from 'lucide-react';
 import { api } from '../api/client';
-import { ISSUE_TYPES, STATUS_MAP, formatDateTime } from '../constants/jira';
+import { ISSUE_TYPES, STATUSES, STATUS_MAP, formatDateTime } from '../constants/jira';
 import { IssueTypeIcon, UserAvatar } from './Icons';
+import JiraSelect from './JiraSelect';
+import TableFilterDrawer, { FilterButton } from './TableFilterDrawer';
+import PageLoader from './PageLoader';
 
 export default function DeletedTasksView({ currentUser, projects = [], users = [], onRestored }) {
   const [items, setItems] = useState([]);
@@ -19,11 +22,23 @@ export default function DeletedTasksView({ currentUser, projects = [], users = [
 
   // Filters
   const [searchText, setSearchText] = useState('');
-  const [projectFilter, setProjectFilter] = useState('ALL');
-  const [deletedByFilter, setDeletedByFilter] = useState('ALL');
-  const [typeFilter, setTypeFilter] = useState('ALL');
+  const [projectFilter, setProjectFilter] = useState([]);
+  const [deletedByFilter, setDeletedByFilter] = useState([]);
+  const [typeFilter, setTypeFilter] = useState([]);
+  const [statusFilter, setStatusFilter] = useState([]);
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
+
+  const activeFilterCount = [
+    searchText.trim() !== '',
+    projectFilter.length > 0,
+    deletedByFilter.length > 0,
+    typeFilter.length > 0,
+    statusFilter.length > 0,
+    dateFrom !== '',
+    dateTo !== '',
+  ].filter(Boolean).length;
 
   const isSuperAdmin = currentUser?.system_role === 'super_admin';
 
@@ -47,14 +62,17 @@ export default function DeletedTasksView({ currentUser, projects = [], users = [
 
   const filtered = useMemo(() => {
     return items.filter((iss) => {
-      if (projectFilter !== 'ALL' && iss.project_id !== projectFilter) return false;
-      if (deletedByFilter !== 'ALL' && iss.deleted_by !== deletedByFilter) return false;
-      if (typeFilter !== 'ALL' && iss.type !== typeFilter) return false;
+      if (projectFilter.length > 0 && !projectFilter.includes(iss.project_id)) return false;
+      if (deletedByFilter.length > 0 && !deletedByFilter.includes(iss.deleted_by)) return false;
+      if (typeFilter.length > 0 && !typeFilter.includes(iss.type)) return false;
+      if (statusFilter.length > 0 && !statusFilter.includes(iss.status)) return false;
       if (searchText.trim()) {
         const q = searchText.toLowerCase();
         if (
           !iss.title.toLowerCase().includes(q) &&
           !iss.issue_key.toLowerCase().includes(q) &&
+          !(iss.description || '').toLowerCase().includes(q) &&
+          !(iss.assignee_name || '').toLowerCase().includes(q) &&
           !(iss.deleted_by_name || '').toLowerCase().includes(q)
         ) {
           return false;
@@ -65,7 +83,7 @@ export default function DeletedTasksView({ currentUser, projects = [], users = [
       if (dateTo && (!delDate || delDate > dateTo)) return false;
       return true;
     });
-  }, [items, projectFilter, deletedByFilter, typeFilter, searchText, dateFrom, dateTo]);
+  }, [items, projectFilter, deletedByFilter, typeFilter, statusFilter, searchText, dateFrom, dateTo]);
 
   if (!isSuperAdmin) {
     return (
@@ -105,9 +123,10 @@ export default function DeletedTasksView({ currentUser, projects = [], users = [
 
   const resetFilters = () => {
     setSearchText('');
-    setProjectFilter('ALL');
-    setDeletedByFilter('ALL');
-    setTypeFilter('ALL');
+    setProjectFilter([]);
+    setDeletedByFilter([]);
+    setTypeFilter([]);
+    setStatusFilter([]);
     setDateFrom('');
     setDateTo('');
   };
@@ -177,6 +196,7 @@ export default function DeletedTasksView({ currentUser, projects = [], users = [
         </div>
 
         <div className="flex items-center gap-2">
+          <FilterButton activeCount={activeFilterCount} onClick={() => setFilterDrawerOpen(true)} />
           <button
             onClick={resetFilters}
             className="px-3 py-1.5 rounded-[4px] text-[13px] font-medium bg-white text-[#42526E] border border-[#DFE1E6] hover:bg-[#F4F5F7] flex items-center gap-1.5 cursor-pointer"
@@ -207,6 +227,91 @@ export default function DeletedTasksView({ currentUser, projects = [], users = [
         </div>
       )}
 
+      <TableFilterDrawer
+        open={filterDrawerOpen}
+        onClose={() => setFilterDrawerOpen(false)}
+        title="Deleted Tasks Filters"
+        activeCount={activeFilterCount}
+        onReset={resetFilters}
+      >
+        <div>
+          <label className="block text-[11.5px] font-bold uppercase text-[#5E6C84] mb-1">Search</label>
+          <input
+            type="text"
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            placeholder="Key, summary, deleted by..."
+            className="w-full h-8 px-2.5 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[4px]"
+          />
+        </div>
+        <div>
+          <label className="block text-[11.5px] font-bold uppercase text-[#5E6C84] mb-1">Project</label>
+          <JiraSelect
+            multiple
+            searchable
+            value={projectFilter}
+            onChange={setProjectFilter}
+            placeholder="All Projects"
+            className="w-full h-8 px-2.5 text-[12.5px]"
+            options={projects.map((p) => ({ value: p.id, label: `${p.name} (${p.key})` }))}
+          />
+        </div>
+        <div>
+          <label className="block text-[11.5px] font-bold uppercase text-[#5E6C84] mb-1">Type</label>
+          <JiraSelect
+            multiple
+            value={typeFilter}
+            onChange={setTypeFilter}
+            placeholder="All Types"
+            className="w-full h-8 px-2.5 text-[12.5px]"
+            options={ISSUE_TYPES.map((t) => ({ value: t.id, label: t.label }))}
+          />
+        </div>
+        <div>
+          <label className="block text-[11.5px] font-bold uppercase text-[#5E6C84] mb-1">Status</label>
+          <JiraSelect
+            multiple
+            value={statusFilter}
+            onChange={setStatusFilter}
+            placeholder="All Statuses"
+            className="w-full h-8 px-2.5 text-[12.5px]"
+            options={STATUSES.map((s) => ({ value: s.id, label: s.label }))}
+          />
+        </div>
+        <div>
+          <label className="block text-[11.5px] font-bold uppercase text-[#5E6C84] mb-1">Deleted By</label>
+          <JiraSelect
+            multiple
+            value={deletedByFilter}
+            onChange={setDeletedByFilter}
+            searchable
+            placeholder="All Users"
+            className="w-full h-8 px-2.5 text-[12.5px]"
+            options={users.map((u) => ({ value: u.id, label: u.name }))}
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1">Deleted From</label>
+            <input
+              type="date"
+              value={dateFrom}
+              onChange={(e) => setDateFrom(e.target.value)}
+              className="w-full h-8 px-2 text-[12px] border border-[#DFE1E6] rounded-[4px]"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1">Deleted To</label>
+            <input
+              type="date"
+              value={dateTo}
+              onChange={(e) => setDateTo(e.target.value)}
+              className="w-full h-8 px-2 text-[12px] border border-[#DFE1E6] rounded-[4px]"
+            />
+          </div>
+        </div>
+      </TableFilterDrawer>
+
       {/* Filters */}
       <div className="bg-[#FAFBFC] border border-[#DFE1E6] rounded-[6px] p-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         <div className="col-span-2 sm:col-span-1 lg:col-span-2">
@@ -225,50 +330,43 @@ export default function DeletedTasksView({ currentUser, projects = [], users = [
 
         <div>
           <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1">Project</label>
-          <select
+          <JiraSelect
+            multiple
+            searchable
             value={projectFilter}
-            onChange={(e) => setProjectFilter(e.target.value)}
-            className="w-full h-8 px-2 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px]"
-          >
-            <option value="ALL">All Projects</option>
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} ({p.key})
-              </option>
-            ))}
-          </select>
+            onChange={setProjectFilter}
+            placeholder="All Projects"
+            className="w-full h-8 px-2.5 text-[12.5px] bg-white"
+            menuWidth={210}
+            options={projects.map((p) => ({ value: p.id, label: `${p.name} (${p.key})` }))}
+          />
         </div>
 
         <div>
           <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1">Deleted By</label>
-          <select
+          <JiraSelect
+            multiple
             value={deletedByFilter}
-            onChange={(e) => setDeletedByFilter(e.target.value)}
-            className="w-full h-8 px-2 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px]"
-          >
-            <option value="ALL">All Users</option>
-            {users.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.name}
-              </option>
-            ))}
-          </select>
+            onChange={setDeletedByFilter}
+            searchable
+            placeholder="All Users"
+            className="w-full h-8 px-2.5 text-[12.5px] bg-white"
+            menuWidth={210}
+            options={users.map((u) => ({ value: u.id, label: u.name }))}
+          />
         </div>
 
         <div>
           <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1">Type</label>
-          <select
+          <JiraSelect
+            multiple
             value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
-            className="w-full h-8 px-2 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px]"
-          >
-            <option value="ALL">All Types</option>
-            {ISSUE_TYPES.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.label}
-              </option>
-            ))}
-          </select>
+            onChange={setTypeFilter}
+            placeholder="All Types"
+            className="w-full h-8 px-2.5 text-[12.5px] bg-white"
+            menuWidth={160}
+            options={ISSUE_TYPES.map((t) => ({ value: t.id, label: t.label }))}
+          />
         </div>
 
         <div className="grid grid-cols-2 gap-1.5">
@@ -310,8 +408,8 @@ export default function DeletedTasksView({ currentUser, projects = [], users = [
           <tbody className="divide-y divide-[#EBECF0] text-[13px]">
             {loading ? (
               <tr>
-                <td colSpan={7} className="py-8 text-center text-[#6B778C]">
-                  Loading deleted tasks...
+                <td colSpan={7} className="p-0">
+                  <PageLoader compact label="Loading deleted tasks..." />
                 </td>
               </tr>
             ) : filtered.length === 0 ? (

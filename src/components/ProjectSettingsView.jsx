@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Tag, Sliders, Plus, Trash2, Pencil, Check, X } from 'lucide-react';
 import { api } from '../api/client';
 import { LabelChip } from './Icons';
+import JiraSelect from './JiraSelect';
 
 const LABEL_COLORS = ['#0052CC', '#00875A', '#6554C0', '#DE350B', '#FF991F', '#00B8D9', '#42526E'];
 
@@ -168,17 +169,17 @@ export default function ProjectSettingsView({ project, labels, fields, onChanged
                         onChange={(e) => setEditLabelName(e.target.value)}
                         className="flex-1 h-8 px-2 text-[13px] border border-[#4C9AFF] rounded-[3px]"
                       />
-                      <select
+                      <JiraSelect
                         value={editLabelColor}
-                        onChange={(e) => setEditLabelColor(e.target.value)}
-                        className="h-8 px-2 text-[12px] border border-[#DFE1E6] rounded-[3px]"
-                      >
-                        {LABEL_COLORS.map((c) => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={setEditLabelColor}
+                        className="h-8 px-2 text-[12px] bg-white"
+                        menuWidth={130}
+                        options={LABEL_COLORS.map((c) => ({
+                          value: c,
+                          label: c,
+                          dotColor: c,
+                        }))}
+                      />
                       <button
                         onClick={() => handleSaveLabel(lbl.id)}
                         className="p-1.5 rounded bg-[#E3FCEF] text-[#006644] cursor-pointer"
@@ -239,16 +240,18 @@ export default function ProjectSettingsView({ project, labels, fields, onChanged
                 placeholder="Field name (e.g. Client)"
                 className="col-span-2 h-8 px-2.5 text-[13px] bg-white border border-[#DFE1E6] rounded-[3px]"
               />
-              <select
+              <JiraSelect
                 value={newFieldType}
-                onChange={(e) => setNewFieldType(e.target.value)}
-                className="h-8 px-2 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[3px]"
-              >
-                <option value="text">Text</option>
-                <option value="number">Number</option>
-                <option value="date">Date</option>
-                <option value="select">Dropdown</option>
-              </select>
+                onChange={setNewFieldType}
+                className="h-8 px-2 text-[12.5px] bg-white"
+                menuWidth={140}
+                options={[
+                  { value: 'text', label: 'Text' },
+                  { value: 'number', label: 'Number' },
+                  { value: 'date', label: 'Date' },
+                  { value: 'select', label: 'Dropdown' },
+                ]}
+              />
             </div>
             {newFieldType === 'select' && (
               <input
@@ -282,16 +285,18 @@ export default function ProjectSettingsView({ project, labels, fields, onChanged
                           onChange={(e) => setEditFieldName(e.target.value)}
                           className="flex-1 h-8 px-2 text-[13px] border border-[#4C9AFF] rounded-[3px]"
                         />
-                        <select
+                        <JiraSelect
                           value={editFieldType}
-                          onChange={(e) => setEditFieldType(e.target.value)}
-                          className="h-8 px-2 text-[12px] border border-[#DFE1E6] rounded-[3px]"
-                        >
-                          <option value="text">Text</option>
-                          <option value="number">Number</option>
-                          <option value="date">Date</option>
-                          <option value="select">Dropdown</option>
-                        </select>
+                          onChange={setEditFieldType}
+                          className="h-8 px-2 text-[12px] bg-white"
+                          menuWidth={140}
+                          options={[
+                            { value: 'text', label: 'Text' },
+                            { value: 'number', label: 'Number' },
+                            { value: 'date', label: 'Date' },
+                            { value: 'select', label: 'Dropdown' },
+                          ]}
+                        />
                         <button
                           onClick={() => handleSaveField(fld.id)}
                           className="p-1.5 rounded bg-[#E3FCEF] text-[#006644] cursor-pointer"

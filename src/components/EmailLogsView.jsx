@@ -15,6 +15,9 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client';
 import { formatDateTime } from '../constants/jira';
+import JiraSelect from './JiraSelect';
+import TableFilterDrawer, { FilterButton } from './TableFilterDrawer';
+import PageLoader from './PageLoader';
 
 export default function EmailLogsView({ currentUser }) {
   const isSuperAdmin = currentUser?.system_role === 'super_admin';
@@ -34,6 +37,14 @@ export default function EmailLogsView({ currentUser }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [selectedLog, setSelectedLog] = useState(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+
+  const activeFilterCount =
+    (searchInput ? 1 : 0) +
+    (statusFilter !== 'ALL' ? 1 : 0) +
+    (dateFrom ? 1 : 0) +
+    (dateTo ? 1 : 0) +
+    (pageSize !== 25 ? 1 : 0);
 
   // Debounce search input for smooth big-data querying
   useEffect(() => {
@@ -126,11 +137,12 @@ export default function EmailLogsView({ currentUser }) {
             Email Delivery Logs ({total.toLocaleString()})
           </h1>
           <p className="text-[13px] text-[#5E6C84] mt-0.5">
-            Paginated audit log of all emails sent or queued by TaskTracker.
+            Paginated audit log of all emails sent or queued by HNW Task Tracker.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
+          <FilterButton activeCount={activeFilterCount} onClick={() => setFiltersOpen(true)} />
           <button
             onClick={resetFilters}
             className="px-3 py-1.5 rounded-[4px] text-[13px] font-medium bg-white text-[#42526E] border border-[#DFE1E6] hover:bg-[#F4F5F7] flex items-center gap-1.5 cursor-pointer"
@@ -154,10 +166,39 @@ export default function EmailLogsView({ currentUser }) {
         </div>
       )}
 
-      {/* Filters */}
-      <div className="bg-[#FAFBFC] border border-[#DFE1E6] rounded-[6px] p-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <div className="col-span-2">
-          <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1">Search</label>
+      {/* Quick Search Bar */}
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div className="relative flex-1 min-w-[240px] max-w-sm">
+          <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#6B778C]" />
+          <input
+            type="text"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder="Search recipient, subject, or body..."
+            className="w-full h-8 pl-8 pr-2.5 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px] focus:outline-none focus:border-[#0052CC]"
+          />
+        </div>
+        {activeFilterCount > 0 && (
+          <button
+            onClick={resetFilters}
+            className="text-[12px] font-medium text-[#0052CC] hover:underline cursor-pointer"
+          >
+            Clear {activeFilterCount} filter{activeFilterCount === 1 ? '' : 's'}
+          </button>
+        )}
+      </div>
+
+      <TableFilterDrawer
+        open={filtersOpen}
+        onClose={() => setFiltersOpen(false)}
+        title="Email Log Filters"
+        activeCount={activeFilterCount}
+        onReset={resetFilters}
+      >
+        <div>
+          <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1.5">
+            Search (Recipient / Subject / Body)
+          </label>
           <div className="relative">
             <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#6B778C]" />
             <input
@@ -165,70 +206,76 @@ export default function EmailLogsView({ currentUser }) {
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Recipient, subject, or body..."
-              className="w-full h-8 pl-8 pr-2.5 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px]"
+              className="w-full h-8 pl-8 pr-2.5 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px] focus:outline-none focus:border-[#0052CC]"
             />
           </div>
         </div>
 
         <div>
-          <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1">Status</label>
-          <select
+          <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1.5">Status</label>
+          <JiraSelect
             value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
+            onChange={(val) => {
+              setStatusFilter(val);
               setPage(1);
             }}
-            className="w-full h-8 px-2 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px]"
-          >
-            <option value="ALL">All Statuses</option>
-            <option value="sent">Sent (SMTP)</option>
-            <option value="queued_local">Queued Local</option>
-            <option value="failed">Failed</option>
-          </select>
-        </div>
-
-        <div>
-          <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1">From</label>
-          <input
-            type="date"
-            value={dateFrom}
-            onChange={(e) => {
-              setDateFrom(e.target.value);
-              setPage(1);
-            }}
-            className="w-full h-8 px-2 text-[12px] bg-white border border-[#DFE1E6] rounded-[4px]"
+            className="w-full h-8 px-2.5 text-[12.5px] bg-white"
+            menuWidth={260}
+            options={[
+              { value: 'ALL', label: 'All Statuses' },
+              { value: 'sent', label: 'Sent (SMTP)' },
+              { value: 'queued_local', label: 'Queued Local' },
+              { value: 'failed', label: 'Failed' },
+            ]}
           />
         </div>
 
-        <div>
-          <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1">To</label>
-          <input
-            type="date"
-            value={dateTo}
-            onChange={(e) => {
-              setDateTo(e.target.value);
-              setPage(1);
-            }}
-            className="w-full h-8 px-2 text-[12px] bg-white border border-[#DFE1E6] rounded-[4px]"
-          />
+        <div className="grid grid-cols-2 gap-2.5">
+          <div>
+            <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1.5">Sent From</label>
+            <input
+              type="date"
+              value={dateFrom}
+              onChange={(e) => {
+                setDateFrom(e.target.value);
+                setPage(1);
+              }}
+              className="w-full h-8 px-2 text-[12px] bg-white border border-[#DFE1E6] rounded-[4px]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1.5">Sent To</label>
+            <input
+              type="date"
+              value={dateTo}
+              onChange={(e) => {
+                setDateTo(e.target.value);
+                setPage(1);
+              }}
+              className="w-full h-8 px-2 text-[12px] bg-white border border-[#DFE1E6] rounded-[4px]"
+            />
+          </div>
         </div>
 
         <div>
-          <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1">Rows / Page</label>
-          <select
+          <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1.5">Rows / Page</label>
+          <JiraSelect
             value={pageSize}
-            onChange={(e) => {
-              setPageSize(Number(e.target.value));
+            onChange={(val) => {
+              setPageSize(Number(val));
               setPage(1);
             }}
-            className="w-full h-8 px-2 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px]"
-          >
-            <option value={25}>25 rows</option>
-            <option value={50}>50 rows</option>
-            <option value={100}>100 rows</option>
-          </select>
+            className="w-full h-8 px-2.5 text-[12.5px] bg-white"
+            menuWidth={260}
+            options={[
+              { value: 25, label: '25 rows' },
+              { value: 50, label: '50 rows' },
+              { value: 100, label: '100 rows' },
+            ]}
+          />
         </div>
-      </div>
+      </TableFilterDrawer>
 
       {/* Table */}
       <div className="bg-white border border-[#DFE1E6] rounded-[6px] overflow-x-auto">
@@ -246,8 +293,8 @@ export default function EmailLogsView({ currentUser }) {
           <tbody className="divide-y divide-[#EBECF0] text-[13px]">
             {loading ? (
               <tr>
-                <td colSpan={6} className="py-10 text-center text-[#6B778C]">
-                  Loading email logs...
+                <td colSpan={6} className="p-0">
+                  <PageLoader compact label="Loading email logs..." />
                 </td>
               </tr>
             ) : items.length === 0 ? (

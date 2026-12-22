@@ -1,6 +1,7 @@
 node_modules/
 dist/
 data/
+server/*.db
 .DS_Store
 *.log
 .env

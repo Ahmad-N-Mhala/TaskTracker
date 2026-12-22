@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, getStoredToken, setStoredToken } from './api/client';
+import { matchesIssueSearch } from './constants/jira';
 import AuthScreen from './components/AuthScreen';
 import TopNav from './components/TopNav';
 import Sidebar from './components/Sidebar';
@@ -13,9 +14,15 @@ import ProjectSettingsView from './components/ProjectSettingsView';
 import DeletedTasksView from './components/DeletedTasksView';
 import EmailSettingsView from './components/EmailSettingsView';
 import EmailLogsView from './components/EmailLogsView';
+import AdminDashboardView from './components/AdminDashboardView';
+import AdminWorkloadView from './components/AdminWorkloadView';
+import MyTasksView from './components/MyTasksView';
+import GanttChartView from './components/GanttChartView';
 import YourWorkView from './components/YourWorkView';
 import UserManagementView from './components/UserManagementView';
+import ProfileView from './components/ProfileView';
 import IssueDetailModal from './components/IssueDetailModal';
+import PageLoader, { TopProgressBar } from './components/PageLoader';
 import { CreateIssueModal, CreateProjectModal, CreateSpaceModal } from './components/CreateModals';
 
 export default function App() {
@@ -29,6 +36,7 @@ export default function App() {
   const [projectLabels, setProjectLabels] = useState([]);
   const [projectFields, setProjectFields] = useState([]);
   const [recentActivity, setRecentActivity] = useState([]);
+  const [teams, setTeams] = useState([]);
   const [allIssues, setAllIssues] = useState([]);
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -37,6 +45,9 @@ export default function App() {
   const [activeView, setActiveView] = useState('board');
   const [activeTopSection, setActiveTopSection] = useState('project');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [routeTransition, setRouteTransition] = useState(false);
+  const [dataLoaded, setDataLoaded] = useState(false);
+  const [dataRefreshing, setDataRefreshing] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState(
     () => new URLSearchParams(window.location.search).get('q') || ''
@@ -46,6 +57,11 @@ export default function App() {
   const buildPagePath = useCallback(
     (section = activeTopSection, proj = activeProject, view = activeView) => {
       if (section === 'your-work') return '/your-work';
+      if (section === 'tasks') return '/tasks';
+      if (section === 'gantt') return '/gantt';
+      if (section === 'profile') return '/profile';
+      if (section === 'admin-dashboard') return '/admin/dashboard';
+      if (section === 'admin-workload') return '/admin/workload';
       if (section === 'admin-users') return '/admin/users';
       if (section === 'admin-deleted') return '/admin/deleted-tasks';
       if (section === 'admin-email') return '/admin/email';
@@ -58,6 +74,8 @@ export default function App() {
 
   const navigateTo = useCallback(
     (section, proj, view, replace = false) => {
+      setRouteTransition(true);
+      setTimeout(() => setRouteTransition(false), 480);
       setActiveTopSection(section);
       if (proj) setActiveProject(proj);
       if (view) setActiveView(view);
@@ -114,8 +132,20 @@ export default function App() {
   const [showCreateIssue, setShowCreateIssue] = useState(false);
   const [showCreateProject, setShowCreateProject] = useState(false);
   const [showCreateSpace, setShowCreateSpace] = useState(false);
+  const [toast, setToast] = useState(null);
+
+  const showToast = useCallback((msg, variant = 'success') => {
+    const entry = { msg, variant };
+    setToast(entry);
+    setTimeout(
+      () => setToast((curr) => (curr === entry ? null : curr)),
+      variant === 'error' ? 6000 : 2600
+    );
+  }, []);
 
   const refreshData = useCallback(async () => {
+    setDataRefreshing(true);
+    try {
     const [boot, issues, notifRes] = await Promise.all([
       api.bootstrap(),
       api.listIssues(),
@@ -128,9 +158,11 @@ export default function App() {
     setProjectLabels(boot.projectLabels || []);
     setProjectFields(boot.projectFields || []);
     setRecentActivity(boot.recentActivity);
+    setTeams(boot.teams || []);
     setAllIssues(issues);
     setNotifications(notifRes.notifications || []);
     setUnreadCount(notifRes.unreadCount || 0);
+    setDataLoaded(true);
 
     const pathname = window.location.pathname;
     const issueMatch = pathname.match(/^\/(?:browse|issues)\/([^/]+)\/?$/i);
@@ -140,6 +172,16 @@ export default function App() {
 
     if (pathname === '/your-work') {
       setActiveTopSection('your-work');
+    } else if (pathname === '/tasks') {
+      setActiveTopSection('tasks');
+    } else if (pathname === '/gantt') {
+      setActiveTopSection('gantt');
+    } else if (pathname === '/admin/dashboard') {
+      setActiveTopSection('admin-dashboard');
+    } else if (pathname === '/admin/workload') {
+      setActiveTopSection('admin-workload');
+    } else if (pathname === '/profile') {
+      setActiveTopSection('profile');
     } else if (pathname === '/admin/users') {
       setActiveTopSection('admin-users');
     } else if (pathname === '/admin/deleted-tasks') {
@@ -178,6 +220,9 @@ export default function App() {
       }
       return resolvedProject;
     });
+    } finally {
+      setDataRefreshing(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -200,6 +245,16 @@ export default function App() {
 
       if (pathname === '/your-work') {
         setActiveTopSection('your-work');
+      } else if (pathname === '/tasks') {
+        setActiveTopSection('tasks');
+      } else if (pathname === '/gantt') {
+        setActiveTopSection('gantt');
+      } else if (pathname === '/profile') {
+        setActiveTopSection('profile');
+      } else if (pathname === '/admin/dashboard') {
+        setActiveTopSection('admin-dashboard');
+      } else if (pathname === '/admin/workload') {
+        setActiveTopSection('admin-workload');
       } else if (pathname === '/admin/users') {
         setActiveTopSection('admin-users');
       } else if (pathname === '/admin/deleted-tasks') {
@@ -259,7 +314,23 @@ export default function App() {
     await refreshData();
   };
 
+  // Poll in-app bell notifications every 15s while signed in
+  useEffect(() => {
+    if (!currentUser) return;
+    const timer = setInterval(async () => {
+      try {
+        const res = await api.getNotifications();
+        setNotifications(res.notifications || []);
+        setUnreadCount(res.unreadCount || 0);
+      } catch {
+        // ignore transient polling errors
+      }
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [currentUser]);
+
   const handleLogout = async () => {
+    setDataLoaded(false);
     try {
       await api.logout();
     } catch {
@@ -275,30 +346,44 @@ export default function App() {
     return allIssues.filter((i) => i.project_id === activeProject.id);
   }, [allIssues, activeProject]);
 
+  const userMap = useMemo(() => Object.fromEntries(users.map((u) => [u.id, u])), [users]);
+
   const searchResults = useMemo(() => {
     if (!searchQuery.trim()) return [];
-    const q = searchQuery.toLowerCase();
     return allIssues
-      .filter(
-        (i) =>
-          i.title.toLowerCase().includes(q) ||
-          i.issue_key.toLowerCase().includes(q) ||
-          (i.description || '').toLowerCase().includes(q)
-      )
+      .filter((i) => matchesIssueSearch(i, searchQuery, userMap))
       .slice(0, 12);
-  }, [allIssues, searchQuery]);
+  }, [allIssues, searchQuery, userMap]);
 
   const handleCreateIssue = async (payload) => {
-    await api.createIssue({
+    const created = await api.createIssue({
       ...payload,
       reporter_id: payload.reporter_id || currentUser?.id,
     });
     await refreshData();
+    showToast(`Created ${created.issue_key}`);
+  };
+
+  const handleQuickCreateIssue = async (payload) => {
+    try {
+      await handleCreateIssue(payload);
+    } catch (err) {
+      showToast(err.message || 'Failed to create task', 'error');
+    }
   };
 
   const handleUpdateIssue = async (id, fields) => {
-    await api.updateIssue(id, fields);
-    await refreshData();
+    try {
+      const updated = await api.updateIssue(id, fields);
+      await refreshData();
+      if (fields.status) {
+        showToast(`${updated.issue_key} moved to ${fields.status.replace('_', ' ')}`);
+      } else {
+        showToast(`Updated ${updated.issue_key}`);
+      }
+    } catch (err) {
+      showToast(err.message || 'Failed to update task', 'error');
+    }
   };
 
   const handleCreateProject = async (payload) => {
@@ -333,19 +418,20 @@ export default function App() {
   };
 
   if (!authChecked) {
-    return (
-      <div className="h-screen flex items-center justify-center bg-white text-[#5E6C84] text-[14px]">
-        Loading TaskTracker...
-      </div>
-    );
+    return <PageLoader fullScreen label="Loading HNW Task Tracker..." />;
   }
 
   if (!currentUser || window.location.pathname === '/reset-password' || window.location.pathname === '/forgot-password') {
     return <AuthScreen onAuthenticated={handleAuthenticated} />;
   }
 
+  if (!dataLoaded) {
+    return <PageLoader fullScreen label="Loading workspace & tasks..." />;
+  }
+
   return (
     <div className="h-screen flex flex-col bg-white overflow-hidden">
+      <TopProgressBar active={routeTransition || dataRefreshing} />
       <TopNav
         currentUser={currentUser}
         onLogout={handleLogout}
@@ -357,6 +443,7 @@ export default function App() {
           openIssue(id);
         }}
         activeTopSection={activeTopSection}
+        activeView={activeView}
         onChangeTopSection={(sec) => navigateTo(sec, activeProject, activeView)}
         notifications={notifications}
         unreadCount={unreadCount}
@@ -376,8 +463,10 @@ export default function App() {
         {activeTopSection === 'project' && (
           <Sidebar
             spaces={spaces}
+            teams={teams}
             projects={projects}
             activeProject={activeProject}
+            projectIssues={projectIssues}
             onSelectProject={(proj) => {
               navigateTo('project', proj, activeView);
             }}
@@ -391,7 +480,19 @@ export default function App() {
         )}
 
         <main className="flex-1 overflow-y-auto bg-white">
-          {activeTopSection === 'admin-users' ? (
+          <div key={`${activeTopSection}-${activeProject?.id || 'none'}-${activeView}`} className="animate-hnw-fade-in">
+          {activeTopSection === 'admin-dashboard' ? (
+            <AdminDashboardView
+              currentUser={currentUser}
+              onOpenProject={(proj) => navigateTo('project', proj, 'board')}
+            />
+          ) : activeTopSection === 'admin-workload' ? (
+            <AdminWorkloadView
+              currentUser={currentUser}
+              projects={projects}
+              onSelectIssue={openIssue}
+            />
+          ) : activeTopSection === 'admin-users' ? (
             <UserManagementView
               currentUser={currentUser}
               projects={projects}
@@ -408,6 +509,34 @@ export default function App() {
             <EmailSettingsView currentUser={currentUser} />
           ) : activeTopSection === 'admin-email-logs' ? (
             <EmailLogsView currentUser={currentUser} />
+          ) : activeTopSection === 'tasks' ? (
+            <MyTasksView
+              currentUser={currentUser}
+              projects={projects}
+              projectLabels={projectLabels}
+              allIssues={allIssues}
+              onSelectIssue={openIssue}
+              onUpdateIssue={handleUpdateIssue}
+            />
+          ) : activeTopSection === 'gantt' ? (
+            <GanttChartView
+              currentUser={currentUser}
+              projects={projects}
+              teams={teams}
+              allIssues={allIssues}
+              users={users}
+              onSelectIssue={openIssue}
+            />
+          ) : activeTopSection === 'profile' ? (
+            <ProfileView
+              currentUser={currentUser}
+              onProfileUpdated={(updatedUser) => {
+                setCurrentUser(updatedUser);
+                setUsers((prev) =>
+                  prev.map((u) => (u.id === updatedUser.id ? updatedUser : u))
+                );
+              }}
+            />
           ) : activeTopSection === 'your-work' ? (
             <YourWorkView
               currentUser={currentUser}
@@ -434,7 +563,7 @@ export default function App() {
                   currentUser={currentUser}
                   onSelectIssue={openIssue}
                   onUpdateIssue={handleUpdateIssue}
-                  onQuickCreate={handleCreateIssue}
+                  onQuickCreate={handleQuickCreateIssue}
                   onCompleteSprint={handleCompleteSprint}
                 />
               )}
@@ -502,6 +631,7 @@ export default function App() {
               )}
             </>
           )}
+          </div>
         </main>
       </div>
 
@@ -509,6 +639,8 @@ export default function App() {
       <IssueDetailModal
         issueId={selectedIssueId}
         onClose={() => openIssue(null)}
+        onSelectIssue={openIssue}
+        allIssues={allIssues}
         users={users}
         sprints={sprints}
         projectLabels={projectLabels}
@@ -535,6 +667,7 @@ export default function App() {
         open={showCreateProject}
         onClose={() => setShowCreateProject(false)}
         spaces={spaces}
+        teams={teams}
         users={users}
         onCreated={handleCreateProject}
       />
@@ -544,6 +677,36 @@ export default function App() {
         onClose={() => setShowCreateSpace(false)}
         onCreated={handleCreateSpace}
       />
+
+      {toast && toast.variant === 'error' && (
+        <div
+          role="alert"
+          className="fixed top-5 left-1/2 -translate-x-1/2 z-[90] max-w-lg w-[calc(100%-2rem)] bg-[#FFEBE6] text-[#BF2600] text-[13px] font-medium px-4 py-3 rounded-[6px] shadow-2xl border border-[#FF8F73] flex items-start justify-between gap-3"
+        >
+          <div className="flex items-start gap-2.5">
+            <span className="w-5 h-5 rounded-full bg-[#DE350B] text-white text-[12px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+              !
+            </span>
+            <div>
+              <div className="font-bold text-[#BF2600]">Cannot update task</div>
+              <div className="text-[#172B4D] mt-0.5">{toast.msg}</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            className="text-[#BF2600] hover:underline text-[12px] font-semibold shrink-0 cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+      {toast && toast.variant !== 'error' && (
+        <div className="fixed bottom-5 right-5 z-[70] text-[13px] font-medium px-4 py-2.5 rounded-[6px] shadow-xl border flex items-center gap-2 bg-[#172B4D] text-white border-[#253858]">
+          <span className="w-2 h-2 rounded-full bg-[#36B37E]" />
+          <span>{typeof toast === 'string' ? toast : toast.msg}</span>
+        </div>
+      )}
     </div>
   );
 }

@@ -75,3 +75,23 @@ export function formatMinutes(mins) {
   if (h > 0) return `${h}h`;
   return `${m}m`;
 }
+
+export function matchesIssueSearch(iss, query, userMap = {}) {
+  const q = (query || '').trim().toLowerCase();
+  if (!q) return true;
+  if ((iss.issue_key || '').toLowerCase().includes(q)) return true;
+  if ((iss.title || '').toLowerCase().includes(q)) return true;
+  if ((iss.description || '').toLowerCase().includes(q)) return true;
+  const assignee = iss.assignee_id ? userMap[iss.assignee_id] : null;
+  if (assignee && ((assignee.name || '').toLowerCase().includes(q) || (assignee.email || '').toLowerCase().includes(q))) {
+    return true;
+  }
+  const reporter = iss.reporter_id ? userMap[iss.reporter_id] : null;
+  if (reporter && ((reporter.name || '').toLowerCase().includes(q) || (reporter.email || '').toLowerCase().includes(q))) {
+    return true;
+  }
+  if ((iss.participants || []).some((p) => (p.name || '').toLowerCase().includes(q))) {
+    return true;
+  }
+  return false;
+}

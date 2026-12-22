@@ -547,6 +547,8 @@ function seedTeams() {
 }
 
 function seedLabelsAndFields() {
+  const hasCore = db.prepare("SELECT 1 FROM projects WHERE id = 'proj_core'").get();
+  if (!hasCore) return;
   const lblCount = db.prepare('SELECT COUNT(*) as c FROM project_labels').get().c;
   if (lblCount === 0) {
     const defaults = [

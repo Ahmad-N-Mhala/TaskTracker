@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Kanban,
   ListTodo,
@@ -13,22 +13,31 @@ import {
   Layers,
   PanelLeftClose,
   PanelLeftOpen,
+  Search,
 } from 'lucide-react';
+import { getDueDateState } from '../constants/jira';
 
-const PROJECT_VIEWS = [
+const PLANNING_VIEWS = [
   { id: 'board', label: 'Board', icon: Kanban },
   { id: 'backlog', label: 'Backlog', icon: ListTodo },
   { id: 'list', label: 'List', icon: Table2 },
   { id: 'timeline', label: 'Deadlines', icon: CalendarClock },
+];
+
+const INSIGHTS_VIEWS = [
   { id: 'summary', label: 'Summary', icon: BarChart3 },
   { id: 'reports', label: 'Reports', icon: PieChart },
   { id: 'settings', label: 'Fields & Labels', icon: Settings },
 ];
 
+const ALL_VIEWS = [...PLANNING_VIEWS, ...INSIGHTS_VIEWS];
+
 export default function Sidebar({
   spaces,
+  teams = [],
   projects,
   activeProject,
+  projectIssues = [],
   onSelectProject,
   activeView,
   onSelectView,
@@ -37,25 +46,34 @@ export default function Sidebar({
   collapsed,
   onToggleCollapse,
 }) {
-  const [expandedSpaces, setExpandedSpaces] = useState(() =>
-    Object.fromEntries(spaces.map((s) => [s.id, true]))
-  );
+  const [expandedTeams, setExpandedTeams] = useState({});
+  const [projectSearch, setProjectSearch] = useState('');
 
-  const toggleSpace = (spaceId) => {
-    setExpandedSpaces((prev) => ({ ...prev, [spaceId]: !prev[spaceId] }));
+  const counts = useMemo(() => {
+    const total = projectIssues.length;
+    const open = projectIssues.filter((i) => i.status !== 'DONE').length;
+    const overdue = projectIssues.filter(
+      (i) => getDueDateState(i.due_date, i.status)?.variant === 'overdue'
+    ).length;
+    return { total, open, overdue };
+  }, [projectIssues]);
+
+  const toggleTeam = (teamId) => {
+    setExpandedTeams((prev) => ({ ...prev, [teamId]: prev[teamId] === false ? true : false }));
   };
 
   if (collapsed) {
     return (
-      <aside className="w-12 bg-[#F4F5F7] border-r border-[#DFE1E6] flex flex-col items-center py-3 gap-3 shrink-0">
+      <aside className="w-14 bg-[#FAFBFC] border-r border-[#DFE1E6] flex flex-col items-center py-3.5 gap-2 shrink-0">
         <button
           onClick={onToggleCollapse}
-          className="p-1.5 rounded hover:bg-[#EBECF0] text-[#42526E] cursor-pointer"
+          className="p-2 rounded-[6px] hover:bg-[#EBECF0] text-[#42526E] cursor-pointer"
           title="Expand sidebar"
         >
           <PanelLeftOpen size={16} />
         </button>
-        {PROJECT_VIEWS.map((v) => {
+        <div className="w-7 border-t border-[#DFE1E6] my-1" />
+        {ALL_VIEWS.map((v) => {
           const Icon = v.icon;
           const active = activeView === v.id;
           return (
@@ -63,11 +81,16 @@ export default function Sidebar({
               key={v.id}
               onClick={() => onSelectView(v.id)}
               title={v.label}
-              className={`p-2 rounded-[3px] transition cursor-pointer ${
-                active ? 'bg-[#DEEBFF] text-[#0052CC]' : 'text-[#42526E] hover:bg-[#EBECF0]'
+              className={`relative p-2 rounded-[6px] transition cursor-pointer ${
+                active
+                  ? 'bg-[#E9F2FF] text-[#0052CC]'
+                  : 'text-[#5E6C84] hover:bg-[#EBECF0] hover:text-[#172B4D]'
               }`}
             >
               <Icon size={16} />
+              {v.id === 'timeline' && counts.overdue > 0 && (
+                <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[#DE350B]" />
+              )}
             </button>
           );
         })}
@@ -75,141 +98,252 @@ export default function Sidebar({
     );
   }
 
+  const renderViewButton = (v) => {
+    const Icon = v.icon;
+    const active = activeView === v.id;
+
+    let badge = null;
+    if (v.id === 'board' && counts.open > 0) {
+      badge = (
+        <span className="text-[10.5px] font-semibold px-1.5 py-0.2 rounded-full bg-[#EBECF0] text-[#42526E]">
+          {counts.open}
+        </span>
+      );
+    } else if (v.id === 'list' && counts.total > 0) {
+      badge = (
+        <span className="text-[10.5px] font-semibold px-1.5 py-0.2 rounded-full bg-[#EBECF0] text-[#42526E]">
+          {counts.total}
+        </span>
+      );
+    } else if (v.id === 'timeline' && counts.overdue > 0) {
+      badge = (
+        <span
+          title="Overdue tasks"
+          className="text-[10.5px] font-bold px-1.5 py-0.2 rounded-full bg-[#FFEBE6] text-[#BF2600]"
+        >
+          {counts.overdue}
+        </span>
+      );
+    }
+
+    return (
+      <button
+        key={v.id}
+        onClick={() => onSelectView(v.id)}
+        className={`relative w-full px-2.5 py-2 rounded-[6px] text-[13px] flex items-center justify-between gap-2 transition cursor-pointer ${
+          active
+            ? 'bg-[#E9F2FF] text-[#0052CC] font-semibold'
+            : 'text-[#42526E] font-medium hover:bg-[#EBECF0]/70 hover:text-[#172B4D]'
+        }`}
+      >
+        {active && <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-[#0052CC]" />}
+        <div className="flex items-center gap-2.5 min-w-0">
+          <Icon size={15} className={active ? 'text-[#0052CC]' : 'text-[#5E6C84]'} />
+          <span className="truncate">{v.label}</span>
+        </div>
+        {badge}
+      </button>
+    );
+  };
+
+  const q = projectSearch.trim().toLowerCase();
+
   return (
-    <aside className="w-60 bg-[#F4F5F7] border-r border-[#DFE1E6] flex flex-col shrink-0 select-none overflow-y-auto">
-      {/* Active Project Header */}
+    <aside className="w-64 bg-[#FAFBFC] border-r border-[#DFE1E6] flex flex-col shrink-0 select-none overflow-hidden">
+      {/* Active Project Header Card */}
       {activeProject && (
-        <div className="px-4 py-3.5 border-b border-[#DFE1E6] flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span
-              className="w-7 h-7 rounded-[4px] flex items-center justify-center text-white font-bold text-[11px] shrink-0"
-              style={{ backgroundColor: activeProject.avatar_color || '#0052CC' }}
-            >
-              {activeProject.key.slice(0, 3)}
-            </span>
-            <div className="min-w-0">
-              <div className="text-[13px] font-semibold text-[#172B4D] truncate">{activeProject.name}</div>
-              <div className="text-[11px] text-[#6B778C] capitalize">{activeProject.type} project</div>
+        <div className="p-3.5 border-b border-[#DFE1E6] shrink-0">
+          <div className="bg-white border border-[#DFE1E6] rounded-[8px] p-2.5 shadow-[0_1px_2px_rgba(9,30,66,0.04)] flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span
+                className="w-8 h-8 rounded-[6px] flex items-center justify-center text-white font-bold text-[11px] shrink-0 shadow-xs"
+                style={{ backgroundColor: activeProject.avatar_color || '#0052CC' }}
+              >
+                {activeProject.key.slice(0, 3)}
+              </span>
+              <div className="min-w-0">
+                <div className="text-[13.5px] font-semibold text-[#172B4D] truncate">
+                  {activeProject.name}
+                </div>
+                <div className="text-[11px] text-[#6B778C] capitalize flex items-center gap-1.5">
+                  <span>{activeProject.type}</span>
+                  <span>•</span>
+                  <span className="font-mono">{activeProject.key}</span>
+                </div>
+              </div>
             </div>
+            <button
+              onClick={onToggleCollapse}
+              className="p-1.5 rounded-[5px] hover:bg-[#F4F5F7] text-[#6B778C] hover:text-[#172B4D] cursor-pointer"
+              title="Collapse sidebar"
+            >
+              <PanelLeftClose size={15} />
+            </button>
           </div>
-          <button
-            onClick={onToggleCollapse}
-            className="p-1 rounded hover:bg-[#EBECF0] text-[#6B778C] cursor-pointer"
-            title="Collapse sidebar"
-          >
-            <PanelLeftClose size={15} />
-          </button>
         </div>
       )}
 
-      {/* Project Views */}
-      <div className="px-2.5 py-3 border-b border-[#DFE1E6]">
-        <div className="px-2 pb-1.5 text-[11px] font-bold uppercase tracking-wider text-[#6B778C]">
-          Planning
-        </div>
-        <nav className="space-y-0.5">
-          {PROJECT_VIEWS.map((v) => {
-            const Icon = v.icon;
-            const active = activeView === v.id;
-            return (
-              <button
-                key={v.id}
-                onClick={() => onSelectView(v.id)}
-                className={`w-full px-2.5 py-1.5 rounded-[3px] text-[13px] font-medium flex items-center gap-2.5 transition cursor-pointer ${
-                  active
-                    ? 'bg-[#E9F2FF] text-[#0052CC]'
-                    : 'text-[#42526E] hover:bg-[#EBECF0]'
-                }`}
-              >
-                <Icon size={15} className={active ? 'text-[#0052CC]' : 'text-[#5E6C84]'} />
-                <span className="truncate">{v.label}</span>
-              </button>
-            );
-          })}
-        </nav>
-      </div>
-
-      {/* Spaces & Projects Tree */}
-      <div className="px-2.5 py-3 flex-1">
-        <div className="px-2 pb-1.5 flex items-center justify-between">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-[#6B778C]">
-            Spaces & Projects
-          </span>
-          <div className="flex items-center gap-0.5">
-            <button
-              onClick={onOpenCreateSpace}
-              title="New Space"
-              className="p-1 rounded hover:bg-[#EBECF0] text-[#42526E] cursor-pointer"
-            >
-              <Layers size={13} />
-            </button>
-            <button
-              onClick={onOpenCreateProject}
-              title="New Project"
-              className="p-1 rounded hover:bg-[#EBECF0] text-[#42526E] cursor-pointer"
-            >
-              <Plus size={14} />
-            </button>
+      {/* Scrollable Middle */}
+      <div className="flex-1 overflow-y-auto">
+        {/* Planning Views */}
+        <div className="px-3 py-3 border-b border-[#DFE1E6]">
+          <div className="px-2 pb-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[#6B778C]">
+            Planning
           </div>
+          <nav className="space-y-0.5">{PLANNING_VIEWS.map(renderViewButton)}</nav>
         </div>
 
-        <div className="space-y-2 mt-1">
-          {spaces.map((space) => {
-            const spaceProjects = projects.filter((p) => p.space_id === space.id);
-            const isOpen = expandedSpaces[space.id] !== false;
-            return (
-              <div key={space.id}>
-                <button
-                  onClick={() => toggleSpace(space.id)}
-                  className="w-full px-1.5 py-1 rounded-[3px] hover:bg-[#EBECF0] flex items-center gap-1.5 text-[12px] font-semibold text-[#42526E] cursor-pointer"
-                >
-                  {isOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                  <span
-                    className="w-2 h-2 rounded-full shrink-0"
-                    style={{ backgroundColor: space.color || '#0052CC' }}
-                  />
-                  <span className="truncate">{space.name}</span>
-                </button>
+        {/* Insights & Config */}
+        <div className="px-3 py-3 border-b border-[#DFE1E6]">
+          <div className="px-2 pb-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[#6B778C]">
+            Insights &amp; Settings
+          </div>
+          <nav className="space-y-0.5">{INSIGHTS_VIEWS.map(renderViewButton)}</nav>
+        </div>
 
-                {isOpen && (
-                  <div className="ml-3 pl-2 border-l border-[#DFE1E6] mt-0.5 space-y-0.5">
-                    {spaceProjects.length === 0 ? (
-                      <div className="px-2 py-1 text-[11px] text-[#6B778C] italic">No projects</div>
-                    ) : (
-                      spaceProjects.map((proj) => {
-                        const isSelected = activeProject?.id === proj.id;
-                        return (
-                          <button
-                            key={proj.id}
-                            onClick={() => onSelectProject(proj)}
-                            className={`w-full px-2 py-1.5 rounded-[3px] text-[12.5px] flex items-center justify-between gap-2 transition cursor-pointer ${
-                              isSelected
-                                ? 'bg-[#DEEBFF] text-[#0052CC] font-semibold'
-                                : 'text-[#42526E] hover:bg-[#EBECF0]'
-                            }`}
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span
-                                className="w-4 h-4 rounded-[3px] text-[9px] font-bold text-white flex items-center justify-center shrink-0"
-                                style={{ backgroundColor: proj.avatar_color || '#0052CC' }}
+        {/* Teams & Projects Tree */}
+        <div className="px-3 py-3">
+          <div className="px-2 pb-2 flex items-center justify-between">
+            <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#6B778C]">
+              Teams &amp; Projects ({projects.length})
+            </span>
+            <div className="flex items-center gap-1">
+              <button
+                onClick={onOpenCreateProject}
+                title="New Project"
+                className="p-1 rounded-[4px] hover:bg-[#EBECF0] text-[#5E6C84] hover:text-[#172B4D] cursor-pointer"
+              >
+                <Plus size={14} />
+              </button>
+            </div>
+          </div>
+
+          {projects.length > 3 && (
+            <div className="relative mb-2.5">
+              <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#6B778C]" />
+              <input
+                type="text"
+                value={projectSearch}
+                onChange={(e) => setProjectSearch(e.target.value)}
+                placeholder="Filter teams or projects..."
+                className="w-full h-7 pl-7 pr-2 text-[12px] bg-white border border-[#DFE1E6] rounded-[4px]"
+              />
+            </div>
+          )}
+
+          <div className="space-y-2 mt-1">
+            {(() => {
+              const assignedProjectIds = new Set(teams.flatMap((t) => t.project_ids || []));
+              const unassignedProjects = projects.filter((p) => !assignedProjectIds.has(p.id));
+              const groups = [
+                ...teams.map((t) => ({
+                  id: t.id,
+                  name: t.name,
+                  color: t.color || '#0052CC',
+                  projects: projects.filter((p) => (t.project_ids || []).includes(p.id)),
+                })),
+                ...(unassignedProjects.length > 0
+                  ? [
+                      {
+                        id: '__unassigned__',
+                        name: 'Unassigned Projects',
+                        color: '#6B778C',
+                        projects: unassignedProjects,
+                      },
+                    ]
+                  : []),
+              ];
+
+              return groups.map((group) => {
+                const groupProjects = group.projects.filter((p) => {
+                  if (!q) return true;
+                  return (
+                    p.name.toLowerCase().includes(q) ||
+                    p.key.toLowerCase().includes(q) ||
+                    group.name.toLowerCase().includes(q)
+                  );
+                });
+                if (q && groupProjects.length === 0) return null;
+                const isOpen = q ? true : expandedTeams[group.id] !== false;
+
+                return (
+                  <div key={group.id}>
+                    <button
+                      onClick={() => toggleTeam(group.id)}
+                      className="w-full px-2 py-1.5 rounded-[5px] hover:bg-[#EBECF0]/70 flex items-center justify-between gap-1.5 text-[12px] font-semibold text-[#42526E] cursor-pointer"
+                    >
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        {isOpen ? (
+                          <ChevronDown size={13} className="text-[#6B778C] shrink-0" />
+                        ) : (
+                          <ChevronRight size={13} className="text-[#6B778C] shrink-0" />
+                        )}
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: group.color }}
+                        />
+                        <span className="truncate">{group.name}</span>
+                      </span>
+                      <span className="text-[10.5px] font-medium text-[#6B778C] shrink-0">
+                        {groupProjects.length}
+                      </span>
+                    </button>
+
+                    {isOpen && (
+                      <div className="ml-3 pl-2.5 border-l border-[#DFE1E6] mt-1 space-y-0.5">
+                        {groupProjects.length === 0 ? (
+                          <div className="px-2 py-1 text-[11px] text-[#97A0AF] italic">No projects</div>
+                        ) : (
+                          groupProjects.map((proj) => {
+                            const isSelected = activeProject?.id === proj.id;
+                            return (
+                              <button
+                                key={`${group.id}-${proj.id}`}
+                                onClick={() => onSelectProject(proj)}
+                                className={`w-full px-2 py-1.5 rounded-[5px] text-[12.5px] flex items-center justify-between gap-2 transition cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-[#E9F2FF] text-[#0052CC] font-semibold'
+                                    : 'text-[#42526E] hover:bg-[#EBECF0]/70 hover:text-[#172B4D]'
+                                }`}
                               >
-                                {proj.key.slice(0, 2)}
-                              </span>
-                              <span className="truncate">{proj.name}</span>
-                            </div>
-                            <span className="font-mono text-[10px] text-[#6B778C] shrink-0">
-                              {proj.key}
-                            </span>
-                          </button>
-                        );
-                      })
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span
+                                    className="w-4 h-4 rounded-[3px] text-[9px] font-bold text-white flex items-center justify-center shrink-0"
+                                    style={{ backgroundColor: proj.avatar_color || '#0052CC' }}
+                                  >
+                                    {proj.key.slice(0, 2)}
+                                  </span>
+                                  <span className="truncate">{proj.name}</span>
+                                </div>
+                                <span
+                                  className={`font-mono text-[10px] px-1.5 py-0.2 rounded shrink-0 ${
+                                    isSelected ? 'bg-[#DEEBFF] text-[#0747A6]' : 'text-[#6B778C]'
+                                  }`}
+                                >
+                                  {proj.key}
+                                </span>
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
                     )}
                   </div>
-                )}
-              </div>
-            );
-          })}
+                );
+              });
+            })()}
+          </div>
         </div>
+      </div>
+
+      {/* Subtle Keyboard Hints Footer */}
+      <div className="px-4 py-2.5 border-t border-[#DFE1E6] bg-[#F4F5F7]/60 text-[11px] text-[#6B778C] flex items-center justify-between shrink-0">
+        <span>
+          <kbd className="px-1.5 py-0.5 bg-white border border-[#DFE1E6] rounded text-[10px] font-mono">/</kbd> Search
+        </span>
+        <span>
+          <kbd className="px-1.5 py-0.5 bg-white border border-[#DFE1E6] rounded text-[10px] font-mono">c</kbd> Create task
+        </span>
       </div>
     </aside>
   );

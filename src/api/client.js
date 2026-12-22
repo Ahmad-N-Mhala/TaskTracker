@@ -39,6 +39,8 @@ export const api = {
     request('/api/auth/reset-password', { method: 'POST', body: JSON.stringify(payload) }),
   changePassword: (payload) =>
     request('/api/auth/change-password', { method: 'POST', body: JSON.stringify(payload) }),
+  updateProfile: (payload) =>
+    request('/api/auth/profile', { method: 'PATCH', body: JSON.stringify(payload) }),
 
   // Super Admin User Management
   adminListUsers: () => request('/api/admin/users'),
@@ -73,11 +75,36 @@ export const api = {
     if (params.to) qs.set('to', params.to);
     return request(`/api/admin/email-logs?${qs.toString()}`);
   },
+  adminGetDashboard: (params = {}) => {
+    const qs = new URLSearchParams();
+    for (const k of ['createdFrom', 'createdTo', 'startFrom', 'startTo', 'dueFrom', 'dueTo']) {
+      if (params[k]) qs.set(k, params[k]);
+    }
+    const q = qs.toString();
+    return request(`/api/admin/dashboard${q ? `?${q}` : ''}`);
+  },
+  adminGetWorkload: (params = {}) => {
+    const qs = new URLSearchParams();
+    if (params.from) qs.set('from', params.from);
+    if (params.to) qs.set('to', params.to);
+    if (params.projectId && params.projectId !== 'ALL') qs.set('projectId', params.projectId);
+    if (Array.isArray(params.labels) && params.labels.length > 0) qs.set('labels', params.labels.join(','));
+    for (const k of ['createdFrom', 'createdTo', 'startFrom', 'startTo', 'dueFrom', 'dueTo']) {
+      if (params[k]) qs.set(k, params[k]);
+    }
+    const q = qs.toString();
+    return request(`/api/admin/workload${q ? `?${q}` : ''}`);
+  },
   adminGetEmailTemplates: () => request('/api/admin/email-templates'),
   adminUpdateEmailTemplate: (id, payload) =>
     request(`/api/admin/email-templates/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   adminResetEmailTemplate: (id) =>
     request(`/api/admin/email-templates/${id}/reset`, { method: 'POST' }),
+  adminGetNotificationTemplates: () => request('/api/admin/notification-templates'),
+  adminUpdateNotificationTemplate: (id, payload) =>
+    request(`/api/admin/notification-templates/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  adminResetNotificationTemplate: (id) =>
+    request(`/api/admin/notification-templates/${id}/reset`, { method: 'POST' }),
 
   // Workspace
   bootstrap: () => request('/api/bootstrap'),

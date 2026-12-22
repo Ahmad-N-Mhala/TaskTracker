@@ -15,6 +15,12 @@ import {
   MailCheck,
   KeyRound,
   X,
+  BarChart3,
+  CheckSquare,
+  SlidersHorizontal,
+  Menu,
+  GanttChartSquare,
+  UserCircle2,
 } from 'lucide-react';
 import { api } from '../api/client';
 import { IssueTypeIcon, UserAvatar } from './Icons';
@@ -29,6 +35,7 @@ export default function TopNav({
   searchResults,
   onSelectIssue,
   activeTopSection,
+  activeView,
   onChangeTopSection,
   notifications = [],
   unreadCount = 0,
@@ -36,6 +43,8 @@ export default function TopNav({
   onMarkAllRead,
 }) {
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [adminMenuOpen, setAdminMenuOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
   const [showResetModal, setShowResetModal] = useState(false);
@@ -47,6 +56,16 @@ export default function TopNav({
   const [pwSaving, setPwSaving] = useState(false);
   const searchInputRef = useRef(null);
 
+  const isSuperAdmin = currentUser?.system_role === 'super_admin';
+  const isDirector = currentUser?.system_role === 'director';
+  const isVerticalLead = currentUser?.system_role === 'vertical_lead';
+  const isManager = isDirector || isVerticalLead;
+  const canManageTeam = isSuperAdmin || isManager;
+  const isAdminSection = activeTopSection?.startsWith('admin-');
+  const showCreateButton =
+    ['tasks', 'your-work', 'gantt'].includes(activeTopSection) ||
+    (activeTopSection === 'project' && activeView !== 'settings');
+
   useEffect(() => {
     const handler = (e) => {
       if (
@@ -57,6 +76,7 @@ export default function TopNav({
         e.preventDefault();
         searchInputRef.current?.focus();
       } else if (
+        showCreateButton &&
         e.key === 'c' &&
         !e.metaKey &&
         !e.ctrlKey &&
@@ -69,33 +89,79 @@ export default function TopNav({
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [onOpenCreateIssue]);
-
-  const isSuperAdmin = currentUser?.system_role === 'super_admin';
-  const isPM = currentUser?.system_role === 'project_manager';
-  const canManageTeam = isSuperAdmin || isPM;
+  }, [onOpenCreateIssue, showCreateButton]);
 
   return (
-    <header className="h-13 bg-white border-b border-[#DFE1E6] px-4 flex items-center justify-between gap-4 shrink-0 z-30">
+    <header className="h-14 bg-white border-b border-[#DFE1E6] px-5 flex items-center justify-between gap-4 shrink-0 z-30 shadow-[0_1px_2px_rgba(9,30,66,0.03)]">
       <div className="flex items-center gap-4">
+        {/* Mobile Nav Toggle */}
+        <div className="relative md:hidden">
+          <button
+            onClick={() => setMobileNavOpen((v) => !v)}
+            className="p-1.5 rounded-[5px] hover:bg-[#F4F5F7] text-[#42526E] cursor-pointer"
+            title="Menu"
+          >
+            <Menu size={18} />
+          </button>
+          {mobileNavOpen && (
+            <>
+              <div className="fixed inset-0 z-40" onClick={() => setMobileNavOpen(false)} />
+              <div className="absolute left-0 top-10 w-56 bg-white border border-[#DFE1E6] rounded-[8px] shadow-xl py-1.5 z-50">
+                {[
+                  ['your-work', 'Your work'],
+                  ['tasks', 'Tasks'],
+                  ['project', 'Projects'],
+                  ['gantt', 'Gantt Chart'],
+                  ...(isSuperAdmin ? [['admin-dashboard', 'Teams Dashboard']] : []),
+                  ...(canManageTeam ? [['admin-users', isSuperAdmin ? 'Users & Teams' : 'My Team']] : []),
+                  ...(isSuperAdmin
+                    ? [
+                        ['admin-deleted', 'Deleted Tasks'],
+                        ['admin-email', 'Email Config'],
+                        ['admin-email-logs', 'Email Logs'],
+                      ]
+                    : []),
+                ].map(([sec, lbl]) => (
+                  <button
+                    key={sec}
+                    onClick={() => {
+                      onChangeTopSection(sec);
+                      setMobileNavOpen(false);
+                    }}
+                    className={`w-full px-3.5 py-2 text-left text-[13px] cursor-pointer ${
+                      activeTopSection === sec
+                        ? 'bg-[#E9F2FF] text-[#0052CC] font-semibold'
+                        : 'text-[#172B4D] hover:bg-[#F4F5F7]'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+
         {/* Brand */}
         <button
           onClick={() => onChangeTopSection('project')}
-          className="flex items-center gap-2 text-[#172B4D] hover:opacity-85 transition cursor-pointer"
+          className="flex items-center gap-2.5 text-[#172B4D] hover:opacity-85 transition cursor-pointer"
         >
-          <span className="w-7 h-7 rounded-[4px] bg-[#0052CC] flex items-center justify-center text-white">
-            <LayoutGrid size={15} strokeWidth={2.2} />
-          </span>
-          <span className="font-bold text-[15px] tracking-tight">TaskTracker</span>
+          <img
+            src="/hnw-logo.png"
+            alt="HNW Logo"
+            className="h-7 w-auto object-contain shrink-0"
+          />
+          <span className="font-bold text-[15px] tracking-tight whitespace-nowrap">HNW Task Tracker</span>
         </button>
 
-        {/* Simple Top Nav */}
+        {/* Clean Primary Nav */}
         <nav className="hidden md:flex items-center gap-1 text-[13px] font-medium">
           <button
             onClick={() => onChangeTopSection('your-work')}
-            className={`px-3 py-1.5 rounded-[4px] transition cursor-pointer flex items-center gap-1.5 ${
+            className={`px-3 py-1.5 rounded-[5px] transition cursor-pointer flex items-center gap-1.5 ${
               activeTopSection === 'your-work'
-                ? 'bg-[#E9F2FF] text-[#0052CC]'
+                ? 'bg-[#E9F2FF] text-[#0052CC] font-semibold'
                 : 'text-[#42526E] hover:bg-[#F4F5F7]'
             }`}
           >
@@ -103,81 +169,181 @@ export default function TopNav({
             Your work
           </button>
           <button
+            onClick={() => onChangeTopSection('tasks')}
+            className={`px-3 py-1.5 rounded-[5px] transition cursor-pointer flex items-center gap-1.5 ${
+              activeTopSection === 'tasks'
+                ? 'bg-[#E9F2FF] text-[#0052CC] font-semibold'
+                : 'text-[#42526E] hover:bg-[#F4F5F7]'
+            }`}
+          >
+            <CheckSquare size={14} />
+            Tasks
+          </button>
+          <button
             onClick={() => onChangeTopSection('project')}
-            className={`px-3 py-1.5 rounded-[4px] transition cursor-pointer flex items-center gap-1.5 ${
+            className={`px-3 py-1.5 rounded-[5px] transition cursor-pointer flex items-center gap-1.5 ${
               activeTopSection === 'project'
-                ? 'bg-[#E9F2FF] text-[#0052CC]'
+                ? 'bg-[#E9F2FF] text-[#0052CC] font-semibold'
                 : 'text-[#42526E] hover:bg-[#F4F5F7]'
             }`}
           >
             <FolderKanban size={14} />
             Projects
           </button>
+          <button
+            onClick={() => onChangeTopSection('gantt')}
+            className={`px-3 py-1.5 rounded-[5px] transition cursor-pointer flex items-center gap-1.5 ${
+              activeTopSection === 'gantt'
+                ? 'bg-[#E9F2FF] text-[#0052CC] font-semibold'
+                : 'text-[#42526E] hover:bg-[#F4F5F7]'
+            }`}
+          >
+            <GanttChartSquare size={14} />
+            Gantt Chart
+          </button>
+
+          {/* Consolidated Admin Dropdown */}
           {canManageTeam && (
-            <button
-              onClick={() => onChangeTopSection('admin-users')}
-              className={`px-3 py-1.5 rounded-[4px] transition cursor-pointer flex items-center gap-1.5 ${
-                activeTopSection === 'admin-users'
-                  ? 'bg-[#E9F2FF] text-[#0052CC]'
-                  : 'text-[#42526E] hover:bg-[#F4F5F7]'
-              }`}
-            >
-              <ShieldCheck size={14} />
-              {isSuperAdmin ? 'Users & Teams' : 'My Team'}
-            </button>
-          )}
-          {isSuperAdmin && (
-            <>
+            <div className="relative">
               <button
-                onClick={() => onChangeTopSection('admin-deleted')}
-                className={`px-3 py-1.5 rounded-[4px] transition cursor-pointer flex items-center gap-1.5 ${
-                  activeTopSection === 'admin-deleted'
-                    ? 'bg-[#FFEBE6] text-[#BF2600]'
+                onClick={() => {
+                  setAdminMenuOpen((v) => !v);
+                  setNotifOpen(false);
+                  setUserMenuOpen(false);
+                }}
+                className={`px-3 py-1.5 rounded-[5px] transition cursor-pointer flex items-center gap-1.5 ${
+                  isAdminSection
+                    ? 'bg-[#E9F2FF] text-[#0052CC] font-semibold'
                     : 'text-[#42526E] hover:bg-[#F4F5F7]'
                 }`}
               >
-                <Trash2 size={14} />
-                Deleted Tasks
+                <SlidersHorizontal size={14} />
+                <span>{isSuperAdmin ? 'Admin' : 'My Team'}</span>
+                <ChevronDown size={13} />
               </button>
-              <button
-                onClick={() => onChangeTopSection('admin-email')}
-                className={`px-3 py-1.5 rounded-[4px] transition cursor-pointer flex items-center gap-1.5 ${
-                  activeTopSection === 'admin-email'
-                    ? 'bg-[#E9F2FF] text-[#0052CC]'
-                    : 'text-[#42526E] hover:bg-[#F4F5F7]'
-                }`}
-              >
-                <Mail size={14} />
-                Email Config
-              </button>
-              <button
-                onClick={() => onChangeTopSection('admin-email-logs')}
-                className={`px-3 py-1.5 rounded-[4px] transition cursor-pointer flex items-center gap-1.5 ${
-                  activeTopSection === 'admin-email-logs'
-                    ? 'bg-[#E9F2FF] text-[#0052CC]'
-                    : 'text-[#42526E] hover:bg-[#F4F5F7]'
-                }`}
-              >
-                <MailCheck size={14} />
-                Email Logs
-              </button>
-            </>
+
+              {adminMenuOpen && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setAdminMenuOpen(false)} />
+                  <div className="absolute left-0 top-10 w-60 bg-white border border-[#DFE1E6] rounded-[8px] shadow-xl py-1.5 z-50">
+                    {isSuperAdmin && (
+                      <button
+                        onClick={() => {
+                          onChangeTopSection('admin-dashboard');
+                          setAdminMenuOpen(false);
+                        }}
+                        className={`w-full px-3.5 py-2 text-left text-[13px] flex items-center gap-2.5 cursor-pointer ${
+                          activeTopSection === 'admin-dashboard'
+                            ? 'bg-[#E9F2FF] text-[#0052CC] font-semibold'
+                            : 'text-[#172B4D] hover:bg-[#F4F5F7]'
+                        }`}
+                      >
+                        <BarChart3 size={15} className="text-[#0052CC]" />
+                        Teams &amp; Projects Dashboard
+                      </button>
+                    )}
+
+                    {isSuperAdmin && (
+                      <button
+                        onClick={() => {
+                          onChangeTopSection('admin-workload');
+                          setAdminMenuOpen(false);
+                        }}
+                        className={`w-full px-3.5 py-2 text-left text-[13px] flex items-center gap-2.5 cursor-pointer ${
+                          activeTopSection === 'admin-workload'
+                            ? 'bg-[#E9F2FF] text-[#0052CC] font-semibold'
+                            : 'text-[#172B4D] hover:bg-[#F4F5F7]'
+                        }`}
+                      >
+                        <Clock size={15} className="text-[#6554C0]" />
+                        Team Workload Report
+                      </button>
+                    )}
+
+                    <button
+                      onClick={() => {
+                        onChangeTopSection('admin-users');
+                        setAdminMenuOpen(false);
+                      }}
+                      className={`w-full px-3.5 py-2 text-left text-[13px] flex items-center gap-2.5 cursor-pointer ${
+                        activeTopSection === 'admin-users'
+                          ? 'bg-[#E9F2FF] text-[#0052CC] font-semibold'
+                          : 'text-[#172B4D] hover:bg-[#F4F5F7]'
+                      }`}
+                    >
+                      <ShieldCheck size={15} className="text-[#0052CC]" />
+                      {isSuperAdmin ? 'Users, Roles & Teams' : 'Manage My Team'}
+                    </button>
+
+                    {isSuperAdmin && (
+                      <>
+                        <div className="my-1 border-t border-[#EBECF0]" />
+                        <button
+                          onClick={() => {
+                            onChangeTopSection('admin-deleted');
+                            setAdminMenuOpen(false);
+                          }}
+                          className={`w-full px-3.5 py-2 text-left text-[13px] flex items-center gap-2.5 cursor-pointer ${
+                            activeTopSection === 'admin-deleted'
+                              ? 'bg-[#FFEBE6] text-[#BF2600] font-semibold'
+                              : 'text-[#172B4D] hover:bg-[#F4F5F7]'
+                          }`}
+                        >
+                          <Trash2 size={15} className="text-[#DE350B]" />
+                          Deleted Tasks
+                        </button>
+                        <button
+                          onClick={() => {
+                            onChangeTopSection('admin-email');
+                            setAdminMenuOpen(false);
+                          }}
+                          className={`w-full px-3.5 py-2 text-left text-[13px] flex items-center gap-2.5 cursor-pointer ${
+                            activeTopSection === 'admin-email'
+                              ? 'bg-[#E9F2FF] text-[#0052CC] font-semibold'
+                              : 'text-[#172B4D] hover:bg-[#F4F5F7]'
+                          }`}
+                        >
+                          <Mail size={15} className="text-[#0052CC]" />
+                          Email Config &amp; Templates
+                        </button>
+                        <button
+                          onClick={() => {
+                            onChangeTopSection('admin-email-logs');
+                            setAdminMenuOpen(false);
+                          }}
+                          className={`w-full px-3.5 py-2 text-left text-[13px] flex items-center gap-2.5 cursor-pointer ${
+                            activeTopSection === 'admin-email-logs'
+                              ? 'bg-[#E9F2FF] text-[#0052CC] font-semibold'
+                              : 'text-[#172B4D] hover:bg-[#F4F5F7]'
+                          }`}
+                        >
+                          <MailCheck size={15} className="text-[#00875A]" />
+                          Email Delivery Logs
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
           )}
         </nav>
 
-        <button
-          onClick={onOpenCreateIssue}
-          className="bg-[#0052CC] hover:bg-[#0747A6] text-white text-[13px] font-semibold px-3 py-1.5 rounded-[4px] flex items-center gap-1.5 transition cursor-pointer"
-        >
-          <Plus size={15} strokeWidth={2.5} />
-          Create
-        </button>
+        {showCreateButton && (
+          <button
+            onClick={onOpenCreateIssue}
+            className="bg-[#0052CC] hover:bg-[#0747A6] text-white text-[13px] font-semibold px-3.5 py-1.5 rounded-[5px] flex items-center gap-1.5 shadow-xs transition cursor-pointer"
+          >
+            <Plus size={15} strokeWidth={2.5} />
+            Create
+          </button>
+        )}
       </div>
 
       {/* Right: Search + Notification Bell + Account */}
       <div className="flex items-center gap-2.5">
-        <div className="relative w-48 sm:w-64">
-          <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#6B778C]" />
+        <div className="relative w-52 sm:w-72">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#6B778C]" />
           <input
             ref={searchInputRef}
             type="text"
@@ -186,11 +352,11 @@ export default function TopNav({
             onBlur={() => setTimeout(() => setSearchFocused(false), 180)}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Search tasks... (/)"
-            className="w-full h-8 pl-8 pr-3 text-[13px] bg-[#F4F5F7] border border-transparent rounded-[4px] focus:bg-white focus:border-[#4C9AFF] focus:outline-none transition"
+            className="w-full h-8.5 pl-8.5 pr-3 text-[13px] bg-[#F4F5F7] border border-transparent rounded-[6px] focus:bg-white focus:border-[#4C9AFF] transition"
           />
 
           {searchFocused && searchQuery.trim() && (
-            <div className="absolute left-0 right-0 top-9 bg-white border border-[#DFE1E6] rounded-[4px] shadow-lg max-h-80 overflow-y-auto z-50">
+            <div className="absolute left-0 right-0 top-10 bg-white border border-[#DFE1E6] rounded-[8px] shadow-xl max-h-80 overflow-y-auto z-50">
               <div className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#6B778C] border-b border-[#EBECF0]">
                 Results ({searchResults.length})
               </div>
@@ -227,6 +393,7 @@ export default function TopNav({
             onClick={() => {
               setNotifOpen((v) => !v);
               setUserMenuOpen(false);
+              setAdminMenuOpen(false);
             }}
             className="relative p-2 rounded-full hover:bg-[#F4F5F7] text-[#42526E] transition cursor-pointer"
             title="Notifications"
@@ -242,7 +409,7 @@ export default function TopNav({
           {notifOpen && (
             <>
               <div className="fixed inset-0 z-40" onClick={() => setNotifOpen(false)} />
-              <div className="absolute right-0 top-10 w-80 sm:w-96 bg-white border border-[#DFE1E6] rounded-[6px] shadow-xl z-50 overflow-hidden">
+              <div className="absolute right-0 top-11 w-80 sm:w-96 bg-white border border-[#DFE1E6] rounded-[8px] shadow-xl z-50 overflow-hidden">
                 <div className="px-4 py-2.5 border-b border-[#EBECF0] flex items-center justify-between bg-[#FAFBFC]">
                   <span className="text-[13px] font-semibold text-[#172B4D]">
                     Notifications {unreadCount > 0 && `(${unreadCount})`}
@@ -261,7 +428,7 @@ export default function TopNav({
                 <div className="max-h-80 overflow-y-auto divide-y divide-[#EBECF0]">
                   {notifications.length === 0 ? (
                     <div className="py-8 px-4 text-center text-[13px] text-[#6B778C]">
-                      No notifications yet. You&apos;ll be notified when tasks are assigned to you or updated.
+                      No notifications yet.
                     </div>
                   ) : (
                     notifications.map((n) => (
@@ -310,12 +477,13 @@ export default function TopNav({
             onClick={() => {
               setUserMenuOpen((v) => !v);
               setNotifOpen(false);
+              setAdminMenuOpen(false);
             }}
-            className="flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-full hover:bg-[#F4F5F7] transition cursor-pointer"
+            className="flex items-center gap-2 pl-1 pr-2 py-1 rounded-full hover:bg-[#F4F5F7] transition cursor-pointer"
             title="Account menu"
           >
-            <UserAvatar user={currentUser} size={26} />
-            <span className="hidden lg:inline text-[12.5px] font-medium text-[#172B4D]">
+            <UserAvatar user={currentUser} size={28} />
+            <span className="hidden lg:inline text-[13px] font-medium text-[#172B4D]">
               {currentUser?.name}
             </span>
             <ChevronDown size={13} className="text-[#42526E]" />
@@ -324,7 +492,7 @@ export default function TopNav({
           {userMenuOpen && (
             <>
               <div className="fixed inset-0 z-40" onClick={() => setUserMenuOpen(false)} />
-              <div className="absolute right-0 top-10 w-64 bg-white border border-[#DFE1E6] rounded-[6px] shadow-xl py-2 z-50">
+              <div className="absolute right-0 top-11 w-64 bg-white border border-[#DFE1E6] rounded-[8px] shadow-xl py-2 z-50">
                 <div className="px-3.5 py-2 border-b border-[#EBECF0]">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[13.5px] font-semibold text-[#172B4D] truncate">
@@ -334,16 +502,29 @@ export default function TopNav({
                       className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${
                         isSuperAdmin
                           ? 'bg-[#DEEBFF] text-[#0747A6]'
-                          : isPM
+                          : isDirector
+                          ? 'bg-[#FFFAE6] text-[#974F0C]'
+                          : isVerticalLead
                           ? 'bg-[#EAE6FF] text-[#403294]'
                           : 'bg-[#EBECF0] text-[#42526E]'
                       }`}
                     >
-                      {isSuperAdmin ? 'Super Admin' : isPM ? 'Project Manager' : 'User'}
+                      {isSuperAdmin ? 'Super Admin' : isDirector ? 'Director' : isVerticalLead ? 'Vertical Lead' : 'User'}
                     </span>
                   </div>
                   <div className="text-[12px] text-[#6B778C] truncate">{currentUser?.email}</div>
                 </div>
+
+                <button
+                  onClick={() => {
+                    onChangeTopSection('profile');
+                    setUserMenuOpen(false);
+                  }}
+                  className="w-full px-3.5 py-2 text-left text-[13px] text-[#172B4D] hover:bg-[#F4F5F7] flex items-center gap-2 cursor-pointer"
+                >
+                  <UserCircle2 size={14} className="text-[#0052CC]" />
+                  Profile &amp; Photo
+                </button>
 
                 {canManageTeam && (
                   <button
@@ -393,7 +574,7 @@ export default function TopNav({
       {/* Reset / Change Password Modal */}
       {showResetModal && (
         <div className="fixed inset-0 z-50 bg-[#091E42]/50 flex items-center justify-center px-4">
-          <div className="bg-white w-full max-w-md rounded-[6px] shadow-2xl border border-[#DFE1E6]">
+          <div className="bg-white w-full max-w-md rounded-[8px] shadow-2xl border border-[#DFE1E6]">
             <div className="px-5 py-3.5 border-b border-[#DFE1E6] flex items-center justify-between">
               <h2 className="text-[16px] font-semibold text-[#172B4D] flex items-center gap-2">
                 <KeyRound size={16} className="text-[#0052CC]" />

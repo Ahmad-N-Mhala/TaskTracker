@@ -88,15 +88,14 @@ export default function AuthScreen({ onAuthenticated, initialMode, initialToken 
     <div className="min-h-screen bg-[#F4F5F7] flex flex-col items-center justify-center p-4">
       <div className="w-full max-w-md bg-white rounded-[6px] shadow-xl border border-[#DFE1E6] p-8">
         {/* Brand */}
-        <div className="flex items-center justify-center gap-2.5 mb-6">
-          <span className="w-9 h-9 rounded-[4px] bg-[#0052CC] flex items-center justify-center text-white shadow-xs">
-            <LayoutGrid size={20} strokeWidth={2.2} />
-          </span>
-          <div>
-            <div className="font-bold text-[20px] text-[#172B4D] leading-none">TaskTracker</div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#0052CC] mt-0.5">
-              Jira Workspace
-            </div>
+        <div className="flex flex-col items-center justify-center gap-2 mb-6">
+          <img
+            src="/hnw-logo.png"
+            alt="HNW Logo"
+            className="h-12 w-auto object-contain"
+          />
+          <div className="text-center">
+            <div className="font-bold text-[19px] text-[#172B4D] leading-tight">HNW Task Tracker</div>
           </div>
         </div>
 

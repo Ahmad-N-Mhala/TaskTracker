@@ -10,9 +10,11 @@ import {
   FileText,
   RotateCcw,
   Settings,
+  Bell,
 } from 'lucide-react';
 import { api } from '../api/client';
 import { formatDateTime } from '../constants/jira';
+import PageLoader from './PageLoader';
 
 const PLACEHOLDERS = [
   '{{recipient_name}}',
@@ -59,7 +61,7 @@ export default function EmailSettingsView({ currentUser }) {
   const [success, setSuccess] = useState('');
 
   const [enabled, setEnabled] = useState(false);
-  const [fromName, setFromName] = useState('TaskTracker Jira');
+  const [fromName, setFromName] = useState('HNW Task Tracker');
   const [fromEmail, setFromEmail] = useState('');
   const [replyTo, setReplyTo] = useState('');
   const [smtpHost, setSmtpHost] = useState('');
@@ -75,7 +77,7 @@ export default function EmailSettingsView({ currentUser }) {
   const [testEmail, setTestEmail] = useState(currentUser?.email || '');
   const [logs, setLogs] = useState([]);
 
-  // Templates state
+  // Email templates state
   const [templates, setTemplates] = useState([]);
   const [selectedTplId, setSelectedTplId] = useState('assigned');
   const [tplSubject, setTplSubject] = useState('');
@@ -83,14 +85,22 @@ export default function EmailSettingsView({ currentUser }) {
   const [tplEnabled, setTplEnabled] = useState(true);
   const [savingTpl, setSavingTpl] = useState(false);
 
+  // Bell notification templates state
+  const [ntfTemplates, setNtfTemplates] = useState([]);
+  const [selectedNtfId, setSelectedNtfId] = useState('assigned');
+  const [ntfMessage, setNtfMessage] = useState('');
+  const [ntfEnabled, setNtfEnabled] = useState(true);
+  const [savingNtf, setSavingNtf] = useState(false);
+
   const loadData = async () => {
     setLoading(true);
     setError('');
     try {
-      const [cfg, logRes, tplRows] = await Promise.all([
+      const [cfg, logRes, tplRows, ntfRows] = await Promise.all([
         api.adminGetEmailSettings(),
         api.adminGetEmailLogs({ page: 1, pageSize: 15 }),
         api.adminGetEmailTemplates(),
+        api.adminGetNotificationTemplates(),
       ]);
       setEnabled(Boolean(cfg.enabled));
       setFromName(cfg.from_name || '');
@@ -106,6 +116,14 @@ export default function EmailSettingsView({ currentUser }) {
       setNotifyComment(Boolean(cfg.notify_on_comment));
       setLogs(logRes.items || []);
       setTemplates(tplRows);
+      setNtfTemplates(ntfRows || []);
+
+      const activeNtf = (ntfRows || []).find((t) => t.id === selectedNtfId) || (ntfRows || [])[0];
+      if (activeNtf) {
+        setSelectedNtfId(activeNtf.id);
+        setNtfMessage(activeNtf.message_template);
+        setNtfEnabled(Boolean(activeNtf.enabled));
+      }
 
       const activeTpl = tplRows.find((t) => t.id === selectedTplId) || tplRows[0];
       if (activeTpl) {
@@ -244,6 +262,55 @@ export default function EmailSettingsView({ currentUser }) {
     }
   };
 
+  const selectedNtfTemplate = useMemo(
+    () => ntfTemplates.find((t) => t.id === selectedNtfId) || ntfTemplates[0] || null,
+    [ntfTemplates, selectedNtfId]
+  );
+
+  const selectNtfTemplate = (tpl) => {
+    setSelectedNtfId(tpl.id);
+    setNtfMessage(tpl.message_template);
+    setNtfEnabled(Boolean(tpl.enabled));
+    setError('');
+    setSuccess('');
+  };
+
+  const handleSaveNtfTemplate = async (e) => {
+    e.preventDefault();
+    if (!selectedNtfTemplate) return;
+    setSavingNtf(true);
+    setError('');
+    setSuccess('');
+    try {
+      const updated = await api.adminUpdateNotificationTemplate(selectedNtfTemplate.id, {
+        message_template: ntfMessage,
+        enabled: ntfEnabled,
+      });
+      setNtfTemplates((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+      setNtfEnabled(Boolean(updated.enabled));
+      setSuccess(`Saved "${updated.name}" bell notification template.`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSavingNtf(false);
+    }
+  };
+
+  const handleResetNtfTemplate = async () => {
+    if (!selectedNtfTemplate) return;
+    setError('');
+    setSuccess('');
+    try {
+      const reset = await api.adminResetNotificationTemplate(selectedNtfTemplate.id);
+      setNtfTemplates((prev) => prev.map((t) => (t.id === reset.id ? reset : t)));
+      setNtfMessage(reset.message_template);
+      setNtfEnabled(Boolean(reset.enabled));
+      setSuccess(`Reset "${reset.name}" bell notification to default.`);
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
   return (
     <div className="p-6 max-w-6xl mx-auto space-y-5">
       <div>
@@ -289,6 +356,21 @@ export default function EmailSettingsView({ currentUser }) {
           <FileText size={14} />
           Email Templates ({templates.length})
         </button>
+        <button
+          onClick={() => {
+            setActiveTab('notifications');
+            setError('');
+            setSuccess('');
+          }}
+          className={`px-4 py-2 text-[13.5px] font-medium border-b-2 flex items-center gap-1.5 cursor-pointer ${
+            activeTab === 'notifications'
+              ? 'border-[#0052CC] text-[#0052CC]'
+              : 'border-transparent text-[#5E6C84] hover:text-[#172B4D]'
+          }`}
+        >
+          <Bell size={14} />
+          Bell Notifications ({ntfTemplates.length})
+        </button>
       </div>
 
       {error && (
@@ -303,7 +385,7 @@ export default function EmailSettingsView({ currentUser }) {
       )}
 
       {loading ? (
-        <div className="py-12 text-center text-[#6B778C]">Loading email configuration...</div>
+        <PageLoader label="Loading email configuration..." />
       ) : activeTab === 'settings' ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Left: Config Form */}
@@ -338,7 +420,7 @@ export default function EmailSettingsView({ currentUser }) {
                     type="text"
                     value={fromName}
                     onChange={(e) => setFromName(e.target.value)}
-                    placeholder="TaskTracker Jira"
+                    placeholder="HNW Task Tracker"
                     className="w-full h-9 px-2.5 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[4px]"
                   />
                 </div>
@@ -549,7 +631,7 @@ export default function EmailSettingsView({ currentUser }) {
             </div>
           </div>
         </div>
-      ) : (
+      ) : activeTab === 'templates' ? (
         /* Email Templates Tab */
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Left: Template Selector */}
@@ -688,6 +770,134 @@ export default function EmailSettingsView({ currentUser }) {
                   <pre className="text-[12.5px] text-[#172B4D] whitespace-pre-wrap font-sans leading-relaxed">
                     {renderPreview(tplBody)}
                   </pre>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        /* Bell Notification Templates Editor */
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-4 space-y-2">
+            <div className="text-[11.5px] font-bold uppercase tracking-wider text-[#5E6C84] px-1">
+              Bell Notification Triggers
+            </div>
+            {ntfTemplates.map((tpl) => {
+              const active = selectedNtfTemplate?.id === tpl.id;
+              return (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => selectNtfTemplate(tpl)}
+                  className={`w-full text-left p-3.5 rounded-[6px] border transition cursor-pointer ${
+                    active
+                      ? 'bg-[#E9F2FF] border-[#4C9AFF] text-[#172B4D]'
+                      : 'bg-white border-[#DFE1E6] hover:bg-[#FAFBFC] text-[#42526E]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className={`text-[13.5px] font-semibold ${active ? 'text-[#0052CC]' : 'text-[#172B4D]'}`}>
+                      {tpl.name}
+                    </span>
+                    <span
+                      className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${
+                        tpl.enabled ? 'bg-[#E3FCEF] text-[#006644]' : 'bg-[#FFEBE6] text-[#BF2600]'
+                      }`}
+                    >
+                      {tpl.enabled ? 'Enabled' : 'Disabled'}
+                    </span>
+                  </div>
+                  <div className="text-[11.5px] text-[#6B778C] mt-0.5">{tpl.description}</div>
+                </button>
+              );
+            })}
+          </div>
+
+          {selectedNtfTemplate && (
+            <div className="lg:col-span-8 space-y-4">
+              <form onSubmit={handleSaveNtfTemplate} className="bg-white border border-[#DFE1E6] rounded-[6px] p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#EBECF0]">
+                  <div>
+                    <h2 className="text-[15px] font-semibold text-[#172B4D]">{selectedNtfTemplate.name}</h2>
+                    <p className="text-[12px] text-[#6B778C]">{selectedNtfTemplate.description}</p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <label className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[#172B4D] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={ntfEnabled}
+                        onChange={(e) => setNtfEnabled(e.target.checked)}
+                        className="w-4 h-4 accent-[#0052CC]"
+                      />
+                      Enabled
+                    </label>
+                    <button
+                      type="button"
+                      onClick={handleResetNtfTemplate}
+                      className="px-2.5 py-1.5 rounded-[4px] text-[12px] font-medium text-[#42526E] hover:bg-[#F4F5F7] border border-[#DFE1E6] flex items-center gap-1 cursor-pointer"
+                    >
+                      <RotateCcw size={12} />
+                      Reset default
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[12px] font-semibold text-[#42526E]">Bell Notification Message *</label>
+                    <span className="text-[11px] text-[#6B778C]">Click a variable below to insert</span>
+                  </div>
+                  <textarea
+                    rows={3}
+                    required
+                    value={ntfMessage}
+                    onChange={(e) => setNtfMessage(e.target.value)}
+                    className="w-full p-3 text-[13px] font-mono bg-[#FAFBFC] border border-[#DFE1E6] rounded-[4px]"
+                  />
+                  <div className="flex flex-wrap gap-1.5 mt-2">
+                    {['{{actor_name}}', '{{issue_key}}', '{{issue_title}}', '{{project_name}}', '{{fields}}', '{{comment_preview}}', '{{time_spent}}'].map((ph) => (
+                      <button
+                        key={ph}
+                        type="button"
+                        onClick={() => setNtfMessage((prev) => `${prev}${prev.endsWith(' ') || !prev ? '' : ' '}${ph}`)}
+                        className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-[#F4F5F7] hover:bg-[#DEEBFF] text-[#42526E] hover:text-[#0747A6] border border-[#DFE1E6] cursor-pointer transition"
+                      >
+                        {ph}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="pt-2 flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={savingNtf}
+                    className="px-4 py-2 rounded-[4px] text-[13px] font-semibold bg-[#0052CC] hover:bg-[#0747A6] text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    <Save size={14} />
+                    {savingNtf ? 'Saving...' : 'Save Notification'}
+                  </button>
+                </div>
+              </form>
+
+              <div className="bg-[#FAFBFC] border border-[#DFE1E6] rounded-[6px] p-5 space-y-2.5">
+                <div className="text-[11.5px] font-bold uppercase tracking-wider text-[#5E6C84]">
+                  Live Bell Preview
+                </div>
+                <div className="bg-white border border-[#DFE1E6] rounded-[6px] p-3.5 flex items-start gap-3">
+                  <span className="w-8 h-8 rounded-full bg-[#DEEBFF] text-[#0052CC] flex items-center justify-center shrink-0">
+                    <Bell size={15} />
+                  </span>
+                  <div className="text-[13px] text-[#172B4D]">
+                    {ntfMessage
+                      .replace(/\{\{actor_name\}\}/g, 'Ahmad Mhala')
+                      .replace(/\{\{issue_key\}\}/g, 'CE-450')
+                      .replace(/\{\{issue_title\}\}/g, 'Enable copy paste for journey maps')
+                      .replace(/\{\{project_name\}\}/g, 'Catalogue Module')
+                      .replace(/\{\{fields\}\}/g, 'status, due_date')
+                      .replace(/\{\{comment_preview\}\}/g, 'Ready for testing')
+                      .replace(/\{\{time_spent\}\}/g, '2h')}
+                  </div>
                 </div>
               </div>
             </div>

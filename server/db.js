@@ -15,6 +15,8 @@ export const db = new DatabaseSync(dbPath);
 
 db.exec(`
   PRAGMA journal_mode = WAL;
+  PRAGMA synchronous = NORMAL;
+  PRAGMA busy_timeout = 5000;
   PRAGMA foreign_keys = ON;
 
   CREATE TABLE IF NOT EXISTS users (
@@ -23,6 +25,7 @@ db.exec(`
     email TEXT NOT NULL UNIQUE,
     initials TEXT NOT NULL,
     avatar_color TEXT NOT NULL,
+    avatar_url TEXT DEFAULT '',
     role TEXT NOT NULL DEFAULT 'Developer',
     system_role TEXT NOT NULL DEFAULT 'user',
     password_hash TEXT NOT NULL DEFAULT '',
@@ -181,13 +184,28 @@ db.exec(`
     name TEXT NOT NULL UNIQUE,
     description TEXT DEFAULT '',
     color TEXT NOT NULL DEFAULT '#0052CC',
+    vertical_lead_id TEXT REFERENCES users(id) ON DELETE SET NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE TABLE IF NOT EXISTS team_directors (
+    team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    PRIMARY KEY (team_id, user_id)
   );
 
   CREATE TABLE IF NOT EXISTS team_members (
     team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     PRIMARY KEY (team_id, user_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS issue_participants (
+    issue_id TEXT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    working_hours REAL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (issue_id, user_id)
   );
 
   CREATE TABLE IF NOT EXISTS team_projects (
@@ -199,7 +217,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS email_settings (
     id TEXT PRIMARY KEY,
     enabled INTEGER NOT NULL DEFAULT 0,
-    from_name TEXT NOT NULL DEFAULT 'TaskTracker Jira',
+    from_name TEXT NOT NULL DEFAULT 'HNW Task Tracker',
     from_email TEXT NOT NULL DEFAULT 'notifications@tasktracker.local',
     reply_to TEXT DEFAULT '',
     smtp_host TEXT DEFAULT '',
@@ -233,6 +251,15 @@ db.exec(`
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
+  CREATE TABLE IF NOT EXISTS notification_templates (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    description TEXT DEFAULT '',
+    message_template TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
   CREATE TABLE IF NOT EXISTS password_resets (
     token TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -243,6 +270,7 @@ db.exec(`
 
   CREATE INDEX IF NOT EXISTS idx_email_logs_created_at ON email_logs(created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_email_logs_status ON email_logs(status);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower ON users(LOWER(email));
 `);
 
 // Safe migrations for existing tasktracker.db
@@ -257,6 +285,7 @@ ensureColumn('users', 'system_role', "TEXT NOT NULL DEFAULT 'user'");
 ensureColumn('users', 'password_hash', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('users', 'is_active', 'INTEGER NOT NULL DEFAULT 1');
 ensureColumn('users', 'created_at', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('users', 'avatar_url', "TEXT DEFAULT ''");
 
 ensureColumn('projects', 'github_repo', "TEXT DEFAULT ''");
 ensureColumn('projects', 'github_default_branch', "TEXT DEFAULT 'main'");
@@ -266,6 +295,8 @@ ensureColumn('issues', 'custom_fields', "TEXT NOT NULL DEFAULT '{}'");
 ensureColumn('issues', 'deleted_at', 'TEXT');
 ensureColumn('issues', 'deleted_by', 'TEXT');
 ensureColumn('email_templates', 'enabled', 'INTEGER NOT NULL DEFAULT 1');
+ensureColumn('teams', 'vertical_lead_id', 'TEXT');
+db.exec("UPDATE users SET system_role = 'vertical_lead' WHERE system_role = 'project_manager'");
 
 export function uid(prefix = 'id') {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;

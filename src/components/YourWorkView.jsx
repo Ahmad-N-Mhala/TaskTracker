@@ -12,7 +12,11 @@ export default function YourWorkView({
 }) {
   const myIssues = useMemo(() => {
     if (!currentUser) return [];
-    return allIssues.filter((i) => i.assignee_id === currentUser.id && i.status !== 'DONE');
+    return allIssues.filter(
+      (i) =>
+        i.assignee_id === currentUser.id ||
+        (i.participants || []).some((p) => p.user_id === currentUser.id)
+    );
   }, [allIssues, currentUser]);
 
   return (
@@ -64,7 +68,7 @@ export default function YourWorkView({
         <div className="bg-white border border-[#DFE1E6] rounded-[4px] divide-y divide-[#EBECF0]">
           {myIssues.length === 0 ? (
             <div className="p-8 text-center text-[13px] text-[#6B778C]">
-              You have no open tasks assigned to you.
+              You have no tasks assigned to you.
             </div>
           ) : (
             myIssues.map((iss) => {

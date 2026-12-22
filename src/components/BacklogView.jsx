@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Calendar, ChevronDown, ChevronRight, Play, CheckCircle2, Plus } from 'lucide-react';
 import { STATUS_MAP, formatShortDate, getDueDateState } from '../constants/jira';
 import { IssueTypeIcon, PriorityIcon, UserAvatar } from './Icons';
+import JiraSelect from './JiraSelect';
 
 export default function BacklogView({
   project,
@@ -24,7 +25,7 @@ export default function BacklogView({
   );
 
   const userMap = useMemo(() => Object.fromEntries(users.map((u) => [u.id, u])), [users]);
-  const topIssues = useMemo(() => issues.filter((i) => i.type !== 'subtask'), [issues]);
+  const topIssues = issues;
 
   const toggle = (key) => setCollapsed((p) => ({ ...p, [key]: !p[key] }));
 
@@ -76,19 +77,16 @@ export default function BacklogView({
           )}
 
           {/* Sprint mover */}
-          <select
+          <JiraSelect
             value={iss.sprint_id || ''}
-            onChange={(e) => onUpdateIssue(iss.id, { sprint_id: e.target.value || null })}
-            className="text-[11.5px] bg-[#F4F5F7] border border-[#DFE1E6] rounded px-1.5 py-0.5 text-[#42526E] cursor-pointer"
-            title="Move to sprint or backlog"
-          >
-            <option value="">Backlog</option>
-            {projectSprints.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
+            onChange={(val) => onUpdateIssue(iss.id, { sprint_id: val || null })}
+            className="h-7 px-2 text-[11.5px] bg-[#F4F5F7] w-36"
+            menuWidth={200}
+            options={[
+              { value: '', label: 'Backlog' },
+              ...projectSprints.map((s) => ({ value: s.id, label: s.name })),
+            ]}
+          />
 
           <span className={`text-[10.5px] font-bold px-2 py-0.5 rounded ${st.bg} ${st.text}`}>
             {st.label}

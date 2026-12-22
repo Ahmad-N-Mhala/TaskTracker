@@ -1,6 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { ISSUE_TYPES, PRIORITIES, STATUSES } from '../constants/jira';
+import JiraSelect from './JiraSelect';
+import StatusDropdown from './StatusDropdown';
+import { IssueTypeIcon, PriorityIcon, UserAvatar } from './Icons';
 
 export function CreateIssueModal({
   open,
@@ -29,6 +32,7 @@ export function CreateIssueModal({
   const [sprintId, setSprintId] = useState(defaultSprintId || '');
   const [selectedLabels, setSelectedLabels] = useState([]);
   const [customValues, setCustomValues] = useState({});
+  const [participants, setParticipants] = useState([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -37,8 +41,10 @@ export function CreateIssueModal({
       setProjectId(activeProject?.id || projects[0]?.id || '');
       setStatus(defaultStatus || 'TODO');
       setSprintId(defaultSprintId || '');
+      setWorkingHours('');
       setSelectedLabels([]);
       setCustomValues({});
+      setParticipants([]);
       setError('');
     }
   }, [open, activeProject?.id, projects, defaultStatus, defaultSprintId]);
@@ -61,6 +67,10 @@ export function CreateIssueModal({
       setError('Summary is required.');
       return;
     }
+    if (status === 'DONE' && (workingHours === '' || workingHours === null)) {
+      setError('Working hours must have a value before marking a task as completed.');
+      return;
+    }
     setSaving(true);
     setError('');
     try {
@@ -79,6 +89,10 @@ export function CreateIssueModal({
         sprint_id: sprintId || null,
         labels: selectedLabels,
         custom_fields: customValues,
+        participants: participants.map((p) => ({
+          user_id: p.user_id,
+          working_hours: p.working_hours !== '' && p.working_hours !== null ? Number(p.working_hours) : null,
+        })),
         actor_id: currentUser?.id || 'u_ahmad',
       });
       onClose();
@@ -90,54 +104,66 @@ export function CreateIssueModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#091E42]/50 flex items-start justify-center pt-12 px-4 overflow-y-auto">
-      <div className="bg-white w-full max-w-2xl rounded-[4px] shadow-2xl border border-[#DFE1E6] mb-10">
-        <div className="px-6 py-4 border-b border-[#DFE1E6] flex items-center justify-between">
+    <div className="fixed inset-0 z-50 bg-[#091E42]/50 flex items-center justify-center p-4">
+      <div className="bg-white w-full max-w-2xl max-h-[90vh] rounded-[8px] shadow-2xl border border-[#DFE1E6] flex flex-col overflow-hidden">
+        <div className="px-6 py-4 border-b border-[#DFE1E6] flex items-center justify-between bg-white shrink-0">
           <h2 className="text-[18px] font-semibold text-[#172B4D]">Create issue</h2>
-          <button onClick={onClose} className="p-1 rounded hover:bg-[#EBECF0] text-[#42526E] cursor-pointer">
+          <button onClick={onClose} className="p-1.5 rounded-[4px] hover:bg-[#EBECF0] text-[#42526E] cursor-pointer">
             <X size={18} />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
           {error && (
-            <div className="px-3 py-2 rounded bg-[#FFEBE6] text-[#BF2600] text-[13px] font-medium">
-              {error}
+            <div
+              role="alert"
+              className="mx-6 mt-4 px-3.5 py-2.5 rounded-[4px] bg-[#FFEBE6] border border-[#FF8F73] text-[#BF2600] text-[13px] font-medium flex items-center justify-between gap-3 shrink-0"
+            >
+              <span>{error}</span>
+              <button
+                type="button"
+                onClick={() => setError('')}
+                className="text-[#BF2600] hover:underline text-[12px] font-semibold cursor-pointer shrink-0"
+              >
+                Dismiss
+              </button>
             </div>
           )}
+          <div className="p-6 space-y-4 overflow-y-auto flex-1">
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-[12px] font-semibold text-[#42526E] mb-1">Project *</label>
-              <select
+              <JiraSelect
                 value={projectId}
-                onChange={(e) => {
-                  setProjectId(e.target.value);
+                onChange={(val) => {
+                  setProjectId(val);
                   setSprintId('');
                 }}
-                className="w-full h-9 px-2.5 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px] focus:bg-white focus:border-[#4C9AFF] focus:outline-none"
-              >
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.key})
-                  </option>
-                ))}
-              </select>
+                className="w-full h-9 px-2.5 text-[13px] bg-[#FAFBFC]"
+                menuWidth={260}
+                options={projects.map((p) => ({ value: p.id, label: `${p.name} (${p.key})` }))}
+              />
             </div>
 
             <div>
               <label className="block text-[12px] font-semibold text-[#42526E] mb-1">Issue Type *</label>
-              <select
+              <JiraSelect
                 value={type}
-                onChange={(e) => setType(e.target.value)}
-                className="w-full h-9 px-2.5 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px] focus:bg-white focus:border-[#4C9AFF] focus:outline-none"
-              >
-                {ISSUE_TYPES.filter((t) => t.id !== 'subtask').map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.label}
-                  </option>
-                ))}
-              </select>
+                onChange={setType}
+                className="w-full h-9 px-2.5 text-[13px] bg-[#FAFBFC]"
+                menuWidth={200}
+                options={ISSUE_TYPES.map((t) => ({
+                  value: t.id,
+                  label: t.label,
+                  render: () => (
+                    <span className="flex items-center gap-2">
+                      <IssueTypeIcon type={t.id} size={13} />
+                      <span>{t.label}</span>
+                    </span>
+                  ),
+                }))}
+              />
             </div>
           </div>
 
@@ -167,32 +193,45 @@ export function CreateIssueModal({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label className="block text-[12px] font-semibold text-[#42526E] mb-1">Status</label>
-              <select
-                value={status}
-                onChange={(e) => setStatus(e.target.value)}
-                className="w-full h-9 px-2.5 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px] focus:bg-white focus:border-[#4C9AFF] focus:outline-none"
-              >
-                {STATUSES.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
+              <div>
+                <StatusDropdown
+                  size="md"
+                  value={status}
+                  onChange={(nextStatus) => {
+                    if (nextStatus === 'DONE' && (workingHours === '' || workingHours === null)) {
+                      setError('Cannot mark task as completed: Please add Working Hours first.');
+                      return;
+                    }
+                    setError('');
+                    setStatus(nextStatus);
+                  }}
+                />
+              </div>
+              {error && error.toLowerCase().includes('working hours') && (
+                <p className="mt-1 text-[11.5px] text-[#BF2600] font-medium">
+                  Add Working Hours below before marking as Done.
+                </p>
+              )}
             </div>
 
             <div>
               <label className="block text-[12px] font-semibold text-[#42526E] mb-1">Priority</label>
-              <select
+              <JiraSelect
                 value={priority}
-                onChange={(e) => setPriority(e.target.value)}
-                className="w-full h-9 px-2.5 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px] focus:bg-white focus:border-[#4C9AFF] focus:outline-none"
-              >
-                {PRIORITIES.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
+                onChange={setPriority}
+                className="w-full h-9 px-2.5 text-[13px] bg-[#FAFBFC]"
+                menuWidth={180}
+                options={PRIORITIES.map((p) => ({
+                  value: p.id,
+                  label: p.label,
+                  render: () => (
+                    <span className="flex items-center gap-1.5">
+                      <PriorityIcon priority={p.id} size={14} />
+                      <span>{p.label}</span>
+                    </span>
+                  ),
+                }))}
+              />
             </div>
 
             <div>
@@ -208,7 +247,7 @@ export function CreateIssueModal({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="text-[12px] font-semibold text-[#42526E]">Assignee</label>
@@ -216,52 +255,91 @@ export function CreateIssueModal({
                   <button
                     type="button"
                     onClick={() => setAssigneeId(currentUser.id)}
-                    className="text-[11px] text-[#0052CC] hover:underline cursor-pointer"
+                    className="text-[11px] font-medium text-[#0052CC] hover:underline cursor-pointer"
                   >
                     Assign to me
                   </button>
                 )}
               </div>
-              <select
+              <JiraSelect
                 value={assigneeId}
-                onChange={(e) => setAssigneeId(e.target.value)}
-                className="w-full h-9 px-2.5 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px] focus:bg-white focus:border-[#4C9AFF] focus:outline-none"
-              >
-                <option value="">Unassigned</option>
-                {users.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setAssigneeId}
+                searchable
+                className="w-full h-9 px-2.5 text-[13px] bg-[#FAFBFC]"
+                menuWidth={260}
+                options={[
+                  {
+                    value: '',
+                    label: 'Unassigned',
+                    render: () => (
+                      <span className="flex items-center gap-2 text-[#6B778C]">
+                        <UserAvatar user={null} size={18} />
+                        <span>Unassigned</span>
+                      </span>
+                    ),
+                  },
+                  ...users.map((u) => ({
+                    value: u.id,
+                    label: u.name,
+                    render: () => (
+                      <span className="flex items-center gap-2">
+                        <UserAvatar user={u} size={18} />
+                        <span>{u.name}</span>
+                      </span>
+                    ),
+                  })),
+                ]}
+              />
             </div>
 
             <div>
               <label className="block text-[12px] font-semibold text-[#42526E] mb-1">Sprint</label>
-              <select
+              <JiraSelect
                 value={sprintId}
-                onChange={(e) => setSprintId(e.target.value)}
-                className="w-full h-9 px-2.5 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px] focus:bg-white focus:border-[#4C9AFF] focus:outline-none"
-              >
-                <option value="">Backlog</option>
-                {projectSprints.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} ({s.status})
-                  </option>
-                ))}
-              </select>
+                onChange={setSprintId}
+                className="w-full h-9 px-2.5 text-[13px] bg-[#FAFBFC]"
+                menuWidth={240}
+                options={[
+                  { value: '', label: 'Backlog' },
+                  ...projectSprints.map((s) => ({ value: s.id, label: `${s.name} (${s.status})` })),
+                ]}
+              />
             </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
 
             <div>
-              <label className="block text-[12px] font-semibold text-[#42526E] mb-1">Working Hours</label>
+              <label
+                className={`block text-[12px] font-semibold mb-1 ${
+                  error && error.toLowerCase().includes('working hours')
+                    ? 'text-[#BF2600]'
+                    : 'text-[#42526E]'
+                }`}
+              >
+                Working Hours {status === 'DONE' ? '*' : ''}
+              </label>
               <input
                 type="number"
                 min="0"
                 step="0.5"
                 value={workingHours}
-                onChange={(e) => setWorkingHours(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setWorkingHours(val);
+                  if (val !== '' && error && error.toLowerCase().includes('working hours')) {
+                    setError('');
+                  }
+                  setParticipants((prev) =>
+                    prev.map((p) => (p.customEdited ? p : { ...p, working_hours: val }))
+                  );
+                }}
                 placeholder="e.g. 4.5"
-                className="w-full h-9 px-2.5 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px] focus:bg-white focus:border-[#4C9AFF] focus:outline-none"
+                className={`w-full h-9 px-2.5 text-[13px] bg-[#FAFBFC] border rounded-[3px] focus:bg-white focus:border-[#4C9AFF] focus:outline-none ${
+                  error && error.toLowerCase().includes('working hours')
+                    ? 'border-[#DE350B] ring-1 ring-[#DE350B]'
+                    : 'border-[#DFE1E6]'
+                }`}
               />
             </div>
 
@@ -277,6 +355,101 @@ export function CreateIssueModal({
                 className="w-full h-9 px-2.5 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px] focus:bg-white focus:border-[#4C9AFF] focus:outline-none"
               />
             </div>
+          </div>
+
+          {/* Participated (Multiple assignees with per-user working hours) */}
+          <div className="bg-[#FAFBFC] border border-[#DFE1E6] rounded-[6px] p-3.5 space-y-2.5">
+            <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <label className="block text-[12px] font-semibold text-[#42526E]">
+                  Participated ({participants.length})
+                </label>
+                <span className="text-[11px] text-[#6B778C] block">
+                  Multi-user assignment across teams · defaults to task hours, editable per user.
+                </span>
+              </div>
+              <div className="w-full sm:w-52 shrink-0">
+                <JiraSelect
+                  value=""
+                  searchable
+                  placeholder="+ Add participant..."
+                  className="w-full h-8 px-2.5 text-[12.5px] bg-white"
+                  menuWidth={240}
+                  onChange={(uid) => {
+                    if (!uid || participants.some((p) => p.user_id === uid)) return;
+                    setParticipants((prev) => [
+                      ...prev,
+                      { user_id: uid, working_hours: workingHours, customEdited: false },
+                    ]);
+                  }}
+                  options={users
+                    .filter((u) => !participants.some((p) => p.user_id === u.id))
+                    .map((u) => ({
+                      value: u.id,
+                      label: u.name,
+                      render: () => (
+                        <span className="flex items-center gap-2 min-w-0">
+                          <UserAvatar user={u} size={18} />
+                          <span className="truncate">{u.name}</span>
+                          {u.role && <span className="text-[10.5px] text-[#6B778C] truncate">({u.role})</span>}
+                        </span>
+                      ),
+                    }))}
+                />
+              </div>
+            </div>
+
+            {participants.length > 0 && (
+              <div className="space-y-1.5 pt-1">
+                {participants.map((p) => {
+                  const u = users.find((x) => x.id === p.user_id);
+                  if (!u) return null;
+                  return (
+                    <div
+                      key={p.user_id}
+                      className="flex items-center justify-between gap-2 bg-white border border-[#DFE1E6] rounded-[4px] px-2.5 py-1.5"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <UserAvatar user={u} size={22} />
+                        <span className="text-[12.5px] font-medium text-[#172B4D] truncate">{u.name}</span>
+                        {u.role && <span className="text-[11px] text-[#6B778C] truncate hidden sm:inline">• {u.role}</span>}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.5"
+                            value={p.working_hours ?? ''}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setParticipants((prev) =>
+                                prev.map((x) =>
+                                  x.user_id === p.user_id ? { ...x, working_hours: val, customEdited: true } : x
+                                )
+                              );
+                            }}
+                            placeholder="0"
+                            className="w-20 h-7 px-2 text-[12px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px] focus:bg-white focus:border-[#0052CC] focus:outline-none text-right"
+                          />
+                          <span className="text-[11.5px] text-[#5E6C84]">hrs</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setParticipants((prev) => prev.filter((x) => x.user_id !== p.user_id))
+                          }
+                          className="p-1 rounded hover:bg-[#FFEBE6] text-[#5E6C84] hover:text-[#BF2600] cursor-pointer"
+                          title="Remove participant"
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <div>
@@ -325,18 +498,16 @@ export function CreateIssueModal({
                 <div key={fld.id}>
                   <label className="block text-[12px] font-semibold text-[#42526E] mb-1">{fld.name}</label>
                   {fld.field_type === 'select' ? (
-                    <select
+                    <JiraSelect
                       value={customValues[fld.id] || ''}
-                      onChange={(e) => setCustomValues((p) => ({ ...p, [fld.id]: e.target.value }))}
-                      className="w-full h-9 px-2.5 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px]"
-                    >
-                      <option value="">Select {fld.name}...</option>
-                      {(fld.options || []).map((opt) => (
-                        <option key={opt} value={opt}>
-                          {opt}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => setCustomValues((p) => ({ ...p, [fld.id]: val }))}
+                      className="w-full h-9 px-2.5 text-[13px] bg-[#FAFBFC]"
+                      menuWidth={220}
+                      options={[
+                        { value: '', label: `Select ${fld.name}...` },
+                        ...(fld.options || []).map((opt) => ({ value: opt, label: opt })),
+                      ]}
+                    />
                   ) : (
                     <input
                       type={fld.field_type === 'number' ? 'number' : fld.field_type === 'date' ? 'date' : 'text'}
@@ -350,18 +521,20 @@ export function CreateIssueModal({
             </div>
           )}
 
-          <div className="pt-3 border-t border-[#DFE1E6] flex items-center justify-end gap-2">
+          </div>
+
+          <div className="px-6 py-3.5 border-t border-[#DFE1E6] bg-[#FAFBFC] flex items-center justify-end gap-2 shrink-0">
             <button
               type="button"
               onClick={onClose}
-              className="px-3.5 py-1.5 rounded-[3px] text-[13px] font-medium text-[#42526E] hover:bg-[#EBECF0] cursor-pointer"
+              className="px-4 py-1.5 rounded-[4px] text-[13px] font-medium text-[#42526E] hover:bg-[#EBECF0] cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="px-4 py-1.5 rounded-[3px] text-[13px] font-semibold bg-[#0052CC] hover:bg-[#0747A6] text-white disabled:opacity-60 cursor-pointer"
+              className="px-4 py-1.5 rounded-[4px] text-[13px] font-semibold bg-[#0052CC] hover:bg-[#0747A6] text-white disabled:opacity-60 cursor-pointer"
             >
               {saving ? 'Creating...' : 'Create'}
             </button>
@@ -374,8 +547,8 @@ export function CreateIssueModal({
 
 const COLORS = ['#0052CC', '#00875A', '#6554C0', '#FF5630', '#FF991F', '#00B8D9'];
 
-export function CreateProjectModal({ open, onClose, spaces, users, onCreated }) {
-  const [spaceId, setSpaceId] = useState(spaces[0]?.id || '');
+export function CreateProjectModal({ open, onClose, spaces = [], teams = [], users, onCreated }) {
+  const [selectedTeamIds, setSelectedTeamIds] = useState([]);
   const [name, setName] = useState('');
   const [key, setKey] = useState('');
   const [type, setType] = useState('scrum');
@@ -404,7 +577,8 @@ export function CreateProjectModal({ open, onClose, spaces, users, onCreated }) 
     setError('');
     try {
       await onCreated({
-        space_id: spaceId,
+        space_id: spaces[0]?.id || 'sp_hnw',
+        team_ids: selectedTeamIds,
         name: name.trim(),
         key: key.trim().toUpperCase(),
         type,
@@ -412,6 +586,10 @@ export function CreateProjectModal({ open, onClose, spaces, users, onCreated }) 
         description: description.trim(),
         avatar_color: color,
       });
+      setSelectedTeamIds([]);
+      setName('');
+      setKey('');
+      setDescription('');
       onClose();
     } catch (err) {
       setError(err.message);
@@ -434,18 +612,17 @@ export function CreateProjectModal({ open, onClose, spaces, users, onCreated }) 
           {error && <div className="px-3 py-2 rounded bg-[#FFEBE6] text-[#BF2600] text-[12.5px]">{error}</div>}
 
           <div>
-            <label className="block text-[12px] font-semibold text-[#42526E] mb-1">Space</label>
-            <select
-              value={spaceId}
-              onChange={(e) => setSpaceId(e.target.value)}
-              className="w-full h-9 px-2.5 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px]"
-            >
-              {spaces.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
+            <label className="block text-[12px] font-semibold text-[#42526E] mb-1">Teams (Multi-select)</label>
+            <JiraSelect
+              multiple
+              searchable
+              value={selectedTeamIds}
+              onChange={setSelectedTeamIds}
+              placeholder="Select teams..."
+              className="w-full h-9 px-2.5 text-[13px] bg-[#FAFBFC]"
+              menuWidth={260}
+              options={teams.map((t) => ({ value: t.id, label: t.name }))}
+            />
           </div>
 
           <div className="grid grid-cols-3 gap-3">
@@ -476,28 +653,26 @@ export function CreateProjectModal({ open, onClose, spaces, users, onCreated }) 
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-[12px] font-semibold text-[#42526E] mb-1">Template</label>
-              <select
+              <JiraSelect
                 value={type}
-                onChange={(e) => setType(e.target.value)}
-                className="w-full h-9 px-2.5 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px]"
-              >
-                <option value="scrum">Scrum (Sprints + Board)</option>
-                <option value="kanban">Kanban (Continuous Board)</option>
-              </select>
+                onChange={setType}
+                className="w-full h-9 px-2.5 text-[13px] bg-[#FAFBFC]"
+                menuWidth={220}
+                options={[
+                  { value: 'scrum', label: 'Scrum (Sprints + Board)' },
+                  { value: 'kanban', label: 'Kanban (Continuous Board)' },
+                ]}
+              />
             </div>
             <div>
               <label className="block text-[12px] font-semibold text-[#42526E] mb-1">Project Lead</label>
-              <select
+              <JiraSelect
                 value={leadId}
-                onChange={(e) => setLeadId(e.target.value)}
-                className="w-full h-9 px-2.5 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px]"
-              >
-                {users.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setLeadId}
+                className="w-full h-9 px-2.5 text-[13px] bg-[#FAFBFC]"
+                menuWidth={220}
+                options={users.map((u) => ({ value: u.id, label: u.name }))}
+              />
             </div>
           </div>
 

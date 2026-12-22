@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { GitBranch, X, ExternalLink } from 'lucide-react';
 import { api } from '../api/client';
+import JiraSelect from './JiraSelect';
 
 function slugifyTitle(title) {
   return (title || '')
@@ -106,17 +107,19 @@ export default function CreateBranchModal({ open, onClose, issue, onCreated }) {
 
             <div>
               <label className="block text-[12px] font-semibold text-[#42526E] mb-1">Branch Type</label>
-              <select
+              <JiraSelect
                 value={branchType}
-                onChange={(e) => setBranchType(e.target.value)}
-                className="w-full h-9 px-2.5 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px]"
-              >
-                <option value="feature">feature/</option>
-                <option value="bugfix">bugfix/</option>
-                <option value="hotfix">hotfix/</option>
-                <option value="chore">chore/</option>
-                <option value="">None</option>
-              </select>
+                onChange={setBranchType}
+                className="w-full h-9 px-2.5 text-[13px] bg-[#FAFBFC]"
+                menuWidth={160}
+                options={[
+                  { value: 'feature', label: 'feature/' },
+                  { value: 'bugfix', label: 'bugfix/' },
+                  { value: 'hotfix', label: 'hotfix/' },
+                  { value: 'chore', label: 'chore/' },
+                  { value: '', label: 'None' },
+                ]}
+              />
             </div>
           </div>
 

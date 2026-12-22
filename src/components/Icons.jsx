@@ -96,6 +96,17 @@ export function UserAvatar({ user, size = 24 }) {
       </span>
     );
   }
+  if (user.avatar_url) {
+    return (
+      <img
+        src={user.avatar_url}
+        alt={user.name}
+        title={`${user.name} (${user.role || 'Member'})`}
+        className="inline-block rounded-full object-cover shrink-0 ring-2 ring-white bg-[#EBECF0]"
+        style={{ width: size, height: size }}
+      />
+    );
+  }
   return (
     <span
       title={`${user.name} (${user.role || 'Member'})`}

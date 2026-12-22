@@ -1,6 +1,6 @@
-# TaskTracker — System & Developer Documentation
+# HNW Task Tracker — System & Developer Documentation
 
-**TaskTracker** is a full-stack, Jira-style project and task management web application with role-based access control, team-scoped project visibility, GitHub branch creation, customizable fields/labels/reports, in-app notifications, soft-delete audit/restore, and configurable SMTP email notifications & templates.
+**HNW Task Tracker** is a full-stack, Jira-style project and task management web application with role-based access control, team-scoped project visibility, GitHub branch creation, customizable fields/labels/reports, in-app notifications, soft-delete audit/restore, and configurable SMTP email notifications & templates.
 
 ---
 

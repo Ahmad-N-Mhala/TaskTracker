@@ -15,7 +15,32 @@ const PORT = process.env.PORT || 3001;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '5mb' }));
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
+
+// Lightweight in-memory rate limiter for auth endpoints
+const authRateMap = new Map();
+function authRateLimit(req, res, next) {
+  const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+  const now = Date.now();
+  const windowMs = 15 * 60 * 1000;
+  const maxAttempts = 40;
+  const rec = authRateMap.get(ip);
+  if (!rec || now - rec.start > windowMs) {
+    authRateMap.set(ip, { start: now, count: 1 });
+    return next();
+  }
+  rec.count += 1;
+  if (rec.count > maxAttempts) {
+    return res.status(429).json({ error: 'Too many authentication attempts. Please wait a few minutes and try again.' });
+  }
+  next();
+}
 
 const AVATAR_COLORS = ['#0052CC', '#6554C0', '#00875A', '#FF5630', '#FF991F', '#00B8D9'];
 
@@ -58,11 +83,35 @@ function requireSuperAdmin(req, res, next) {
   next();
 }
 
+const VALID_ROLES = ['super_admin', 'director', 'vertical_lead', 'user'];
+
+function formatSystemRole(role) {
+  if (role === 'super_admin') return 'Super Admin';
+  if (role === 'director') return 'Director';
+  if (role === 'vertical_lead') return 'Vertical Lead';
+  return 'User';
+}
+
+function getUserManagedTeamIds(userId) {
+  return db
+    .prepare(
+      `SELECT DISTINCT id FROM (
+         SELECT team_id as id FROM team_members WHERE user_id = ?
+         UNION
+         SELECT team_id as id FROM team_directors WHERE user_id = ?
+         UNION
+         SELECT id FROM teams WHERE vertical_lead_id = ?
+       )`
+    )
+    .all(userId, userId, userId)
+    .map((r) => r.id);
+}
+
 function requireAdminOrPM(req, res, next) {
   const user = getAuthUser(req);
   if (!user) return res.status(401).json({ error: 'Authentication required.' });
-  if (!['super_admin', 'project_manager'].includes(user.system_role)) {
-    return res.status(403).json({ error: 'Super Admin or Project Manager privileges required.' });
+  if (!['super_admin', 'director', 'vertical_lead'].includes(user.system_role)) {
+    return res.status(403).json({ error: 'Super Admin, Director, or Vertical Lead privileges required.' });
   }
   req.user = user;
   next();
@@ -106,10 +155,15 @@ function getAccessibleProjectIds(user) {
     .prepare(
       `SELECT DISTINCT tp.project_id
        FROM team_projects tp
-       JOIN team_members tm ON tm.team_id = tp.team_id
-       WHERE tm.user_id = ?`
+       WHERE tp.team_id IN (
+         SELECT team_id FROM team_members WHERE user_id = ?
+         UNION
+         SELECT team_id FROM team_directors WHERE user_id = ?
+         UNION
+         SELECT id FROM teams WHERE vertical_lead_id = ?
+       )`
     )
-    .all(user.id)
+    .all(user.id, user.id, user.id)
     .map((r) => r.project_id);
 }
 
@@ -138,7 +192,49 @@ function parseIssue(row) {
         return {};
       }
     })(),
+    participants: db
+      .prepare(
+        `SELECT ip.user_id, ip.working_hours, u.name, u.email, u.initials, u.avatar_color, u.avatar_url, u.role
+         FROM issue_participants ip
+         JOIN users u ON u.id = ip.user_id
+         WHERE ip.issue_id = ?
+         ORDER BY ip.created_at ASC, u.name ASC`
+      )
+      .all(row.id),
   };
+}
+
+function syncIssueParticipants(issueId, participants, defaultWorkingHours = null) {
+  if (!Array.isArray(participants)) return { addedUserIds: [] };
+  const prevIds = new Set(
+    db.prepare('SELECT user_id FROM issue_participants WHERE issue_id = ?').all(issueId).map((r) => r.user_id)
+  );
+  const seen = new Set();
+  const normalized = [];
+  for (const item of participants) {
+    const uid = typeof item === 'string' ? item : item?.user_id;
+    if (!uid || seen.has(uid)) continue;
+    seen.add(uid);
+    const rawWh = typeof item === 'object' && item !== null ? item.working_hours : undefined;
+    const wh =
+      rawWh !== undefined && rawWh !== null && rawWh !== '' && !Number.isNaN(Number(rawWh))
+        ? Number(rawWh)
+        : defaultWorkingHours !== undefined && defaultWorkingHours !== null && defaultWorkingHours !== ''
+        ? Number(defaultWorkingHours)
+        : null;
+    normalized.push({ user_id: uid, working_hours: wh });
+  }
+
+  db.prepare('DELETE FROM issue_participants WHERE issue_id = ?').run(issueId);
+  const ins = db.prepare(
+    'INSERT INTO issue_participants (issue_id, user_id, working_hours) VALUES (?, ?, ?)'
+  );
+  const addedUserIds = [];
+  for (const p of normalized) {
+    ins.run(issueId, p.user_id, p.working_hours);
+    if (!prevIds.has(p.user_id)) addedUserIds.push(p.user_id);
+  }
+  return { addedUserIds };
 }
 
 function parseField(row) {
@@ -179,50 +275,50 @@ const DEFAULT_EMAIL_TEMPLATES = [
     id: 'assigned',
     name: 'Task Assigned',
     description: 'Sent when a task is assigned to a user.',
-    subject: '[TaskTracker] {{issue_key}} assigned to you: {{issue_title}}',
-    body: 'Hi {{recipient_name}},\n\n{{actor_name}} assigned {{issue_key}} ("{{issue_title}}") in {{project_name}} to you.\n\nDetails: {{message}}\nView task: {{issue_url}}\n\n— TaskTracker',
+    subject: '[HNW Task Tracker] {{issue_key}} assigned to you: {{issue_title}}',
+    body: 'Hi {{recipient_name}},\n\n{{actor_name}} assigned {{issue_key}} ("{{issue_title}}") in {{project_name}} to you.\n\nDetails: {{message}}\nView task: {{issue_url}}\n\n— HNW Task Tracker',
   },
   {
     id: 'updated',
     name: 'Task Updated',
     description: 'Sent when status, priority, deadline, branch, or fields change on an assigned task.',
-    subject: '[TaskTracker] {{issue_key}} updated: {{issue_title}}',
-    body: 'Hi {{recipient_name}},\n\n{{message}}\n\nProject: {{project_name}}\nView task: {{issue_url}}\n\n— TaskTracker',
+    subject: '[HNW Task Tracker] {{issue_key}} updated: {{issue_title}}',
+    body: 'Hi {{recipient_name}},\n\n{{message}}\n\nProject: {{project_name}}\nView task: {{issue_url}}\n\n— HNW Task Tracker',
   },
   {
     id: 'commented',
     name: 'New Comment',
     description: 'Sent when someone comments on a task assigned to a user.',
-    subject: '[TaskTracker] New comment on {{issue_key}}: {{issue_title}}',
-    body: 'Hi {{recipient_name}},\n\n{{message}}\n\nProject: {{project_name}}\nView task: {{issue_url}}\n\n— TaskTracker',
+    subject: '[HNW Task Tracker] New comment on {{issue_key}}: {{issue_title}}',
+    body: 'Hi {{recipient_name}},\n\n{{message}}\n\nProject: {{project_name}}\nView task: {{issue_url}}\n\n— HNW Task Tracker',
   },
   {
     id: 'worklog',
     name: 'Work Logged',
     description: 'Sent when someone logs working time on an assigned task.',
-    subject: '[TaskTracker] Work logged on {{issue_key}}',
-    body: 'Hi {{recipient_name}},\n\n{{message}}\n\nProject: {{project_name}}\nView task: {{issue_url}}\n\n— TaskTracker',
+    subject: '[HNW Task Tracker] Work logged on {{issue_key}}',
+    body: 'Hi {{recipient_name}},\n\n{{message}}\n\nProject: {{project_name}}\nView task: {{issue_url}}\n\n— HNW Task Tracker',
   },
   {
     id: 'welcome',
     name: 'New User Added',
     description: 'Sent to a new user when their account is created from the Users page.',
-    subject: '[TaskTracker] Welcome to TaskTracker, {{recipient_name}}!',
-    body: 'Hi {{recipient_name}},\n\n{{actor_name}} created an account for you on TaskTracker ({{system_role}}).\n\nEmail: {{user_email}}\nTemporary Password: {{temp_password}}\nSign in: {{login_url}}\n\n— TaskTracker',
+    subject: '[HNW Task Tracker] Welcome to HNW Task Tracker, {{recipient_name}}!',
+    body: 'Hi {{recipient_name}},\n\n{{actor_name}} created an account for you on HNW Task Tracker ({{system_role}}).\n\nEmail: {{user_email}}\nTemporary Password: {{temp_password}}\nSign in: {{login_url}}\n\n— HNW Task Tracker',
   },
   {
     id: 'password_reset',
     name: 'Password Reset',
     description: 'Sent when a user requests a password reset link.',
-    subject: '[TaskTracker] Reset your password',
-    body: 'Hi {{recipient_name}},\n\nWe received a request to reset your TaskTracker password.\n\nReset your password here: {{reset_url}}\n\nThis link expires in 1 hour. If you did not request this, you can ignore this email.\n\n— TaskTracker',
+    subject: '[HNW Task Tracker] Reset your password',
+    body: 'Hi {{recipient_name}},\n\nWe received a request to reset your HNW Task Tracker password.\n\nReset your password here: {{reset_url}}\n\nThis link expires in 1 hour. If you did not request this, you can ignore this email.\n\n— HNW Task Tracker',
   },
   {
     id: 'test',
     name: 'Test Email',
     description: 'Used when sending a test email from Email Configuration.',
-    subject: '[TaskTracker] Test Email Configuration',
-    body: 'Hello {{recipient_name}},\n\nThis is a test email from TaskTracker confirming your sender email configuration.\n\nSent by: {{actor_name}}\n\n— TaskTracker',
+    subject: '[HNW Task Tracker] Test Email Configuration',
+    body: 'Hello {{recipient_name}},\n\nThis is a test email from HNW Task Tracker confirming your sender email configuration.\n\nSent by: {{actor_name}}\n\n— HNW Task Tracker',
   },
 ];
 
@@ -297,66 +393,109 @@ async function dispatchEmail({ to, subject, text, triggerType = 'test', vars = {
   return db.prepare('SELECT * FROM email_logs WHERE id = ?').get(logId);
 }
 
-function createNotification(userId, actorId, issueId, projectId, type, message) {
+const DEFAULT_NOTIFICATION_TEMPLATES = [
+  {
+    id: 'assigned',
+    name: 'Task Assigned',
+    description: 'Bell notification when a task is assigned to a user',
+    message_template: '{{actor_name}} assigned {{issue_key}}: "{{issue_title}}" to you',
+  },
+  {
+    id: 'participated',
+    name: 'Added as Participated',
+    description: 'Bell notification when a user is added as Participated on a task',
+    message_template: '{{actor_name}} added you as Participated on {{issue_key}}: "{{issue_title}}"',
+  },
+  {
+    id: 'updated',
+    name: 'Task Updated',
+    description: 'Bell notification when a task is updated (status, priority, deadline, etc.)',
+    message_template: '{{actor_name}} updated {{fields}} on {{issue_key}}',
+  },
+  {
+    id: 'commented',
+    name: 'New Comment',
+    description: 'Bell notification when someone comments on a task',
+    message_template: '{{actor_name}} commented on {{issue_key}}: "{{comment_preview}}"',
+  },
+  {
+    id: 'worklog',
+    name: 'Work Logged',
+    description: 'Bell notification when working hours are logged on a task',
+    message_template: '{{actor_name}} logged {{time_spent}} on {{issue_key}}',
+  },
+];
+
+function ensureNotificationTemplates() {
+  const ins = db.prepare(
+    'INSERT OR IGNORE INTO notification_templates (id, name, description, message_template, enabled) VALUES (?, ?, ?, ?, 1)'
+  );
+  for (const t of DEFAULT_NOTIFICATION_TEMPLATES) {
+    ins.run(t.id, t.name, t.description, t.message_template);
+  }
+}
+
+function createNotification(userId, actorId, issueId, projectId, type, fallbackMessage, extraVars = {}) {
   if (!userId || userId === actorId) return;
-  db.prepare(`
-    INSERT INTO notifications (id, user_id, actor_id, issue_id, project_id, type, message)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `).run(uid('ntf'), userId, actorId || null, issueId, projectId, type, message);
+  ensureNotificationTemplates();
 
   const targetUser = db.prepare('SELECT email, name FROM users WHERE id = ?').get(userId);
+  const actorUser = actorId ? db.prepare('SELECT name FROM users WHERE id = ?').get(actorId) : null;
+  const iss = issueId ? db.prepare('SELECT issue_key, title FROM issues WHERE id = ?').get(issueId) : null;
+  const proj = projectId ? db.prepare('SELECT name FROM projects WHERE id = ?').get(projectId) : null;
+
+  const vars = {
+    recipient_name: targetUser?.name || 'User',
+    actor_name: actorUser?.name || 'Someone',
+    issue_key: iss?.issue_key || '',
+    issue_title: iss?.title || '',
+    project_name: proj?.name || '',
+    message: fallbackMessage,
+    issue_url: iss?.issue_key ? `http://localhost:${PORT}/browse/${iss.issue_key}` : `http://localhost:${PORT}`,
+    ...extraVars,
+  };
+
+  const ntfTpl = db.prepare('SELECT * FROM notification_templates WHERE id = ?').get(type);
+  const finalBellMsg = ntfTpl ? renderTemplate(ntfTpl.message_template, vars) : fallbackMessage;
+  vars.message = finalBellMsg;
+
+  if (!ntfTpl || ntfTpl.enabled) {
+    db.prepare(`
+      INSERT INTO notifications (id, user_id, actor_id, issue_id, project_id, type, message)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(uid('ntf'), userId, actorId || null, issueId, projectId, type, finalBellMsg);
+  }
+
   if (targetUser?.email) {
-    const actorUser = actorId ? db.prepare('SELECT name FROM users WHERE id = ?').get(actorId) : null;
-    const iss = issueId ? db.prepare('SELECT issue_key, title FROM issues WHERE id = ?').get(issueId) : null;
-    const proj = projectId ? db.prepare('SELECT name FROM projects WHERE id = ?').get(projectId) : null;
-    const vars = {
-      recipient_name: targetUser.name || 'User',
-      actor_name: actorUser?.name || 'Someone',
-      issue_key: iss?.issue_key || '',
-      issue_title: iss?.title || '',
-      project_name: proj?.name || '',
-      message,
-      issue_url: iss?.issue_key ? `http://localhost:${PORT}/browse/${iss.issue_key}` : `http://localhost:${PORT}`,
-    };
+    const emailTrigger = type === 'participated' ? 'assigned' : type;
     dispatchEmail({
       to: targetUser.email,
-      subject: `[TaskTracker] ${message.slice(0, 70)}`,
-      text: message,
-      triggerType: type,
+      subject: `[HNW Task Tracker] ${finalBellMsg.slice(0, 70)}`,
+      text: finalBellMsg,
+      triggerType: emailTrigger,
       vars,
     }).catch(() => {});
   }
 }
 
+function notifyIssueStakeholders(issue, actorId, type, fallbackMessage, extraVars = {}) {
+  if (!issue) return;
+  const recipientIds = new Set();
+  if (issue.assignee_id) recipientIds.add(issue.assignee_id);
+  const parts = db.prepare('SELECT user_id FROM issue_participants WHERE issue_id = ?').all(issue.id);
+  for (const p of parts) recipientIds.add(p.user_id);
+  for (const uidVal of recipientIds) {
+    createNotification(uidVal, actorId, issue.id, issue.project_id, type, fallbackMessage, extraVars);
+  }
+}
+
 // ==================== AUTH ROUTES ====================
 
-app.post('/api/auth/register', (req, res) => {
-  const { name, email, password, role = 'Developer' } = req.body;
-  if (!name?.trim() || !email?.trim() || !password || password.length < 6) {
-    return res.status(400).json({ error: 'Name, valid email, and password (min 6 chars) are required.' });
-  }
-  const cleanEmail = email.trim().toLowerCase();
-  const existing = db.prepare('SELECT id FROM users WHERE LOWER(email) = ?').get(cleanEmail);
-  if (existing) {
-    return res.status(400).json({ error: 'An account with this email already exists.' });
-  }
-
-  const parts = name.trim().split(/\s+/);
-  const initials = (parts[0][0] + (parts[1]?.[0] || parts[0][1] || '')).toUpperCase();
-  const color = AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)];
-  const id = uid('u');
-
-  db.prepare(`
-    INSERT INTO users (id, name, email, initials, avatar_color, role, system_role, password_hash, is_active)
-    VALUES (?, ?, ?, ?, ?, ?, 'user', ?, 1)
-  `).run(id, name.trim(), cleanEmail, initials, color, role.trim() || 'Developer', hashPassword(password));
-
-  const user = sanitizeUser(db.prepare('SELECT * FROM users WHERE id = ?').get(id));
-  const token = createSession(id);
-  res.status(201).json({ token, user });
+app.post('/api/auth/register', (_req, res) => {
+  return res.status(403).json({ error: 'Public registration is disabled. Please contact your Super Admin or Director.' });
 });
 
-app.post('/api/auth/login', (req, res) => {
+app.post('/api/auth/login', authRateLimit, (req, res) => {
   const { email, password } = req.body;
   if (!email?.trim() || !password) {
     return res.status(400).json({ error: 'Email and password are required.' });
@@ -385,7 +524,7 @@ app.get('/api/auth/me', (req, res) => {
   res.json({ user });
 });
 
-app.post('/api/auth/forgot-password', (req, res) => {
+app.post('/api/auth/forgot-password', authRateLimit, (req, res) => {
   const email = (req.body.email || '').trim().toLowerCase();
   if (!email) return res.status(400).json({ error: 'Email is required.' });
 
@@ -399,7 +538,7 @@ app.post('/api/auth/forgot-password', (req, res) => {
     const resetUrl = `http://localhost:${PORT}/reset-password?token=${token}`;
     dispatchEmail({
       to: user.email,
-      subject: '[TaskTracker] Reset your password',
+      subject: '[HNW Task Tracker] Reset your password',
       text: `Reset your password: ${resetUrl}`,
       triggerType: 'password_reset',
       vars: {
@@ -448,6 +587,44 @@ app.post('/api/auth/change-password', requireAuth, (req, res) => {
   res.json({ ok: true, message: 'Your password has been updated.' });
 });
 
+app.patch('/api/auth/profile', requireAuth, (req, res) => {
+  const { name, role, avatar_color, avatar_url } = req.body;
+  const current = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+  if (!current) return res.status(404).json({ error: 'User not found.' });
+
+  const nextName = name !== undefined ? String(name).trim() : current.name;
+  if (!nextName) return res.status(400).json({ error: 'Name is required.' });
+
+  const nextInitials = nextName
+    .split(/\s+/)
+    .map((p) => p[0])
+    .join('')
+    .toUpperCase()
+    .slice(0, 2);
+
+  const nextRole = role !== undefined ? String(role).trim() || 'Member' : current.role;
+  const nextColor = avatar_color !== undefined ? String(avatar_color).trim() || current.avatar_color : current.avatar_color;
+
+  let nextAvatarUrl = current.avatar_url || '';
+  if (avatar_url !== undefined) {
+    const trimmedUrl = String(avatar_url || '').trim();
+    if (trimmedUrl && !trimmedUrl.startsWith('data:image/') && !/^https?:\/\//i.test(trimmedUrl)) {
+      return res.status(400).json({ error: 'Invalid profile photo format.' });
+    }
+    if (trimmedUrl.length > 2 * 1024 * 1024) {
+      return res.status(400).json({ error: 'Profile photo is too large (max 2MB).' });
+    }
+    nextAvatarUrl = trimmedUrl;
+  }
+
+  db.prepare(
+    'UPDATE users SET name = ?, initials = ?, role = ?, avatar_color = ?, avatar_url = ? WHERE id = ?'
+  ).run(nextName, nextInitials, nextRole, nextColor, nextAvatarUrl, current.id);
+
+  const updated = sanitizeUser(db.prepare('SELECT * FROM users WHERE id = ?').get(current.id));
+  res.json({ user: updated });
+});
+
 // ==================== SUPER ADMIN & PROJECT MANAGER: USER & TEAM MANAGEMENT ====================
 
 app.get('/api/admin/users', requireAdminOrPM, (_req, res) => {
@@ -456,7 +633,7 @@ app.get('/api/admin/users', requireAdminOrPM, (_req, res) => {
 });
 
 app.post('/api/admin/users', requireAdminOrPM, (req, res) => {
-  const { name, email, password, role = 'Developer', system_role = 'user', team_id = null } = req.body;
+  const { name, email, password, role = 'Developer', system_role = 'user', team_id = null, team_ids = [] } = req.body;
   if (!name?.trim() || !email?.trim()) {
     return res.status(400).json({ error: 'Name and email are required.' });
   }
@@ -464,22 +641,41 @@ app.post('/api/admin/users', requireAdminOrPM, (req, res) => {
     return res.status(400).json({ error: 'Password must be at least 6 characters.' });
   }
   const tempPassword = password && password.trim().length >= 6 ? password.trim() : generateRandomTempPassword(12);
-  if (!['super_admin', 'project_manager', 'user'].includes(system_role)) {
-    return res.status(400).json({ error: 'Role must be super_admin, project_manager, or user.' });
+  if (!VALID_ROLES.includes(system_role)) {
+    return res.status(400).json({ error: 'Role must be super_admin, director, vertical_lead, or user.' });
   }
-  if (req.user.system_role === 'project_manager' && system_role !== 'user') {
-    return res.status(403).json({ error: 'Project Managers can only create standard User accounts.' });
+  if (req.user.system_role === 'vertical_lead' && system_role !== 'user') {
+    return res.status(403).json({ error: 'Vertical Leads can only create User accounts.' });
   }
-  if (req.user.system_role === 'project_manager' && team_id) {
-    const isMember = db.prepare('SELECT 1 FROM team_members WHERE team_id = ? AND user_id = ?').get(team_id, req.user.id);
-    if (!isMember) {
-      return res.status(403).json({ error: 'You can only add users to teams you belong to.' });
+  if (req.user.system_role === 'director' && !['vertical_lead', 'user'].includes(system_role)) {
+    return res.status(403).json({ error: 'Directors can only create Vertical Lead or User accounts.' });
+  }
+  let targetTeamIds = Array.from(
+    new Set([
+      ...(Array.isArray(team_ids) ? team_ids.filter(Boolean) : []),
+      ...(team_id ? [team_id] : []),
+    ])
+  );
+  if (req.user.system_role === 'director' || req.user.system_role === 'vertical_lead') {
+    const allowedTeams = getUserManagedTeamIds(req.user.id);
+    if (allowedTeams.length === 0) {
+      return res.status(403).json({ error: 'You are not assigned to manage any team.' });
+    }
+    if (targetTeamIds.length === 0) {
+      if (req.user.system_role === 'vertical_lead') {
+        targetTeamIds = [allowedTeams[0]];
+      } else {
+        return res.status(400).json({ error: 'Please select at least one team you manage.' });
+      }
+    }
+    if (targetTeamIds.some((tid) => !allowedTeams.includes(tid))) {
+      return res.status(403).json({ error: 'You can only add users to teams you manage.' });
     }
   }
 
   const cleanEmail = email.trim().toLowerCase();
   const existing = db.prepare('SELECT id FROM users WHERE LOWER(email) = ?').get(cleanEmail);
-  if (existing) return res.status(400).json({ error: 'Email already in use.' });
+  if (existing) return res.status(409).json({ error: 'A user with this email already exists in the system.' });
 
   const parts = name.trim().split(/\s+/);
   const initials = (parts[0][0] + (parts[1]?.[0] || parts[0][1] || '')).toUpperCase();
@@ -490,15 +686,23 @@ app.post('/api/admin/users', requireAdminOrPM, (req, res) => {
     INSERT INTO users (id, name, email, initials, avatar_color, role, system_role, password_hash, is_active)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
   `).run(id, name.trim(), cleanEmail, initials, color, role.trim() || 'Developer', system_role, hashPassword(tempPassword));
-
-  if (team_id) {
-    db.prepare('INSERT OR IGNORE INTO team_members (team_id, user_id) VALUES (?, ?)').run(team_id, id);
+  if (system_role === 'director') {
+    const insDir = db.prepare('INSERT OR IGNORE INTO team_directors (team_id, user_id) VALUES (?, ?)');
+    for (const tid of targetTeamIds) insDir.run(tid, id);
+  } else {
+    const insMem = db.prepare('INSERT OR IGNORE INTO team_members (team_id, user_id) VALUES (?, ?)');
+    for (const tid of targetTeamIds) {
+      insMem.run(tid, id);
+      if (system_role === 'vertical_lead') {
+        db.prepare("UPDATE teams SET vertical_lead_id = ? WHERE id = ? AND (vertical_lead_id IS NULL OR vertical_lead_id = '')").run(id, tid);
+      }
+    }
   }
 
   const created = sanitizeUser(db.prepare('SELECT * FROM users WHERE id = ?').get(id));
   dispatchEmail({
     to: cleanEmail,
-    subject: `[TaskTracker] Welcome to TaskTracker, ${name.trim()}!`,
+    subject: `[HNW Task Tracker] Welcome to HNW Task Tracker, ${name.trim()}!`,
     text: `Your account has been created.`,
     triggerType: 'welcome',
     vars: {
@@ -506,7 +710,7 @@ app.post('/api/admin/users', requireAdminOrPM, (req, res) => {
       actor_name: req.user.name,
       user_email: cleanEmail,
       temp_password: tempPassword,
-      system_role: system_role === 'super_admin' ? 'Super Admin' : system_role === 'project_manager' ? 'Project Manager' : 'User',
+      system_role: formatSystemRole(system_role),
       login_url: `http://localhost:${PORT}/`,
     },
   }).catch(() => {});
@@ -518,7 +722,7 @@ app.patch('/api/admin/users/:id', requireSuperAdmin, (req, res) => {
   if (!target) return res.status(404).json({ error: 'User not found' });
 
   const { name, role, system_role, is_active, password } = req.body;
-  if (system_role && !['super_admin', 'project_manager', 'user'].includes(system_role)) {
+  if (system_role && !VALID_ROLES.includes(system_role)) {
     return res.status(400).json({ error: 'Invalid system_role' });
   }
   if (target.id === req.user.id && system_role && system_role !== 'super_admin') {
@@ -562,9 +766,10 @@ app.delete('/api/admin/users/:id', requireSuperAdmin, (req, res) => {
 
 function hydrateTeam(team) {
   if (!team) return null;
+  const director_ids = db.prepare('SELECT user_id FROM team_directors WHERE team_id = ?').all(team.id).map((r) => r.user_id);
   const member_ids = db.prepare('SELECT user_id FROM team_members WHERE team_id = ?').all(team.id).map((r) => r.user_id);
   const project_ids = db.prepare('SELECT project_id FROM team_projects WHERE team_id = ?').all(team.id).map((r) => r.project_id);
-  return { ...team, member_ids, project_ids };
+  return { ...team, director_ids, vertical_lead_id: team.vertical_lead_id || null, member_ids, project_ids };
 }
 
 app.get('/api/admin/teams', requireAdminOrPM, (req, res) => {
@@ -572,29 +777,31 @@ app.get('/api/admin/teams', requireAdminOrPM, (req, res) => {
     const teams = db.prepare('SELECT * FROM teams ORDER BY created_at ASC, name ASC').all().map(hydrateTeam);
     return res.json(teams);
   }
+  const teamIds = getUserManagedTeamIds(req.user.id);
+  if (teamIds.length === 0) return res.json([]);
+  const placeholders = teamIds.map(() => '?').join(',');
   const teams = db
-    .prepare(
-      `SELECT t.* FROM teams t
-       JOIN team_members tm ON tm.team_id = t.id
-       WHERE tm.user_id = ?
-       ORDER BY t.created_at ASC, t.name ASC`
-    )
-    .all(req.user.id)
+    .prepare(`SELECT * FROM teams WHERE id IN (${placeholders}) ORDER BY created_at ASC, name ASC`)
+    .all(...teamIds)
     .map(hydrateTeam);
   res.json(teams);
 });
 
 app.post('/api/admin/teams', requireSuperAdmin, (req, res) => {
-  const { name, description = '', color = '#0052CC', member_ids = [], project_ids = [] } = req.body;
+  const { name, description = '', color = '#0052CC', director_ids = [], vertical_lead_id = null, member_ids = [], project_ids = [] } = req.body;
   if (!name?.trim()) return res.status(400).json({ error: 'Team name is required.' });
   const id = uid('team');
   try {
-    db.prepare('INSERT INTO teams (id, name, description, color) VALUES (?, ?, ?, ?)').run(
+    db.prepare('INSERT INTO teams (id, name, description, color, vertical_lead_id) VALUES (?, ?, ?, ?, ?)').run(
       id,
       name.trim(),
       description.trim(),
-      color
+      color,
+      vertical_lead_id || null
     );
+    const insDir = db.prepare('INSERT OR IGNORE INTO team_directors (team_id, user_id) VALUES (?, ?)');
+    for (const dId of director_ids) insDir.run(id, dId);
+
     const insMember = db.prepare('INSERT OR IGNORE INTO team_members (team_id, user_id) VALUES (?, ?)');
     for (const uId of member_ids) insMember.run(id, uId);
 
@@ -611,33 +818,40 @@ app.patch('/api/admin/teams/:id', requireAdminOrPM, (req, res) => {
   const existing = db.prepare('SELECT * FROM teams WHERE id = ?').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Team not found' });
 
-  if (req.user.system_role === 'project_manager') {
-    const isMember = db
-      .prepare('SELECT 1 FROM team_members WHERE team_id = ? AND user_id = ?')
-      .get(existing.id, req.user.id);
-    if (!isMember) {
-      return res.status(403).json({ error: 'Project Managers can only manage their own teams.' });
+  if (req.user.system_role !== 'super_admin') {
+    const allowedTeams = getUserManagedTeamIds(req.user.id);
+    if (!allowedTeams.includes(existing.id)) {
+      return res.status(403).json({ error: 'You can only manage teams assigned to you.' });
     }
   }
 
-  const { name, description, color, member_ids, project_ids } = req.body;
+  const { name, description, color, director_ids, vertical_lead_id, member_ids, project_ids } = req.body;
   try {
     db.prepare(`
       UPDATE teams
       SET name = COALESCE(?, name),
           description = COALESCE(?, description),
-          color = COALESCE(?, color)
+          color = COALESCE(?, color),
+          vertical_lead_id = ?
       WHERE id = ?
-    `).run(name?.trim() || null, description !== undefined ? description.trim() : null, color || null, existing.id);
+    `).run(
+      name?.trim() || null,
+      description !== undefined ? description.trim() : null,
+      color || null,
+      vertical_lead_id !== undefined ? vertical_lead_id || null : existing.vertical_lead_id || null,
+      existing.id
+    );
+
+    if (Array.isArray(director_ids) && req.user.system_role === 'super_admin') {
+      db.prepare('DELETE FROM team_directors WHERE team_id = ?').run(existing.id);
+      const insDir = db.prepare('INSERT OR IGNORE INTO team_directors (team_id, user_id) VALUES (?, ?)');
+      for (const dId of director_ids) insDir.run(existing.id, dId);
+    }
 
     if (Array.isArray(member_ids)) {
-      const nextMembers =
-        req.user.system_role === 'project_manager'
-          ? Array.from(new Set([...member_ids, req.user.id]))
-          : member_ids;
       db.prepare('DELETE FROM team_members WHERE team_id = ?').run(existing.id);
       const insMember = db.prepare('INSERT OR IGNORE INTO team_members (team_id, user_id) VALUES (?, ?)');
-      for (const uId of nextMembers) insMember.run(existing.id, uId);
+      for (const uId of member_ids) insMember.run(existing.id, uId);
     }
 
     if (Array.isArray(project_ids)) {
@@ -760,8 +974,8 @@ app.post('/api/admin/email-settings/test', requireSuperAdmin, async (req, res) =
   if (!to) return res.status(400).json({ error: 'Recipient email is required.' });
   const log = await dispatchEmail({
     to,
-    subject: '[TaskTracker] Test Email Configuration',
-    text: `Hello,\n\nThis is a test email from TaskTracker confirming your sender email configuration.`,
+    subject: '[HNW Task Tracker] Test Email Configuration',
+    text: `Hello,\n\nThis is a test email from HNW Task Tracker confirming your sender email configuration.`,
     triggerType: 'test',
     vars: {
       recipient_name: to,
@@ -824,6 +1038,329 @@ app.get('/api/admin/email-logs', requireSuperAdmin, (req, res) => {
   res.json({ items, total, page: safePage, pageSize, totalPages });
 });
 
+// ==================== SUPER ADMIN: TEAM & PROJECT PROGRESS DASHBOARD ====================
+
+function buildIssueDateWhere(query, alias = 'i') {
+  const clauses = [];
+  const params = [];
+  const createdFrom = String(query.createdFrom || '').trim();
+  const createdTo = String(query.createdTo || '').trim();
+  const startFrom = String(query.startFrom || '').trim();
+  const startTo = String(query.startTo || '').trim();
+  const dueFrom = String(query.dueFrom || '').trim();
+  const dueTo = String(query.dueTo || '').trim();
+
+  if (createdFrom) {
+    clauses.push(`substr(${alias}.created_at, 1, 10) >= ?`);
+    params.push(createdFrom);
+  }
+  if (createdTo) {
+    clauses.push(`substr(${alias}.created_at, 1, 10) <= ?`);
+    params.push(createdTo);
+  }
+  if (startFrom) {
+    clauses.push(`${alias}.start_date IS NOT NULL AND ${alias}.start_date != '' AND ${alias}.start_date >= ?`);
+    params.push(startFrom);
+  }
+  if (startTo) {
+    clauses.push(`${alias}.start_date IS NOT NULL AND ${alias}.start_date != '' AND ${alias}.start_date <= ?`);
+    params.push(startTo);
+  }
+  if (dueFrom) {
+    clauses.push(`${alias}.due_date IS NOT NULL AND ${alias}.due_date != '' AND ${alias}.due_date >= ?`);
+    params.push(dueFrom);
+  }
+  if (dueTo) {
+    clauses.push(`${alias}.due_date IS NOT NULL AND ${alias}.due_date != '' AND ${alias}.due_date <= ?`);
+    params.push(dueTo);
+  }
+  return { clauses, params };
+}
+
+app.get('/api/admin/dashboard', requireSuperAdmin, (req, res) => {
+  const teams = db.prepare('SELECT * FROM teams ORDER BY created_at ASC, name ASC').all();
+  const projects = db.prepare('SELECT * FROM projects ORDER BY created_at ASC').all().map(sanitizeProject);
+  const users = db.prepare('SELECT * FROM users WHERE is_active = 1 ORDER BY name ASC').all().map(sanitizeUser);
+  const userMap = new Map(users.map((u) => [u.id, u]));
+  const dateFilter = buildIssueDateWhere(req.query, 'i');
+  const issueWhere = ['i.deleted_at IS NULL', ...dateFilter.clauses].join(' AND ');
+  const issues = db
+    .prepare(
+      `SELECT i.id, i.project_id, i.assignee_id, i.status, i.priority, i.due_date, i.story_points, i.working_hours,
+              (SELECT COALESCE(SUM(w.time_spent_minutes), 0) FROM worklogs w WHERE w.issue_id = i.id) as logged_minutes
+       FROM issues i
+       WHERE ${issueWhere}`
+    )
+    .all(...dateFilter.params);
+
+  const today = new Date().toISOString().slice(0, 10);
+
+  const projectStatsMap = new Map();
+  for (const p of projects) {
+    const pIssues = issues.filter((i) => i.project_id === p.id);
+    const total = pIssues.length;
+    const todo = pIssues.filter((i) => i.status === 'TODO').length;
+    const inProgress = pIssues.filter((i) => i.status === 'IN_PROGRESS').length;
+    const inReview = pIssues.filter((i) => i.status === 'IN_REVIEW').length;
+    const done = pIssues.filter((i) => i.status === 'DONE').length;
+    const overdue = pIssues.filter((i) => i.status !== 'DONE' && i.due_date && i.due_date < today).length;
+    const workingHours = pIssues.reduce((acc, i) => acc + (i.working_hours || 0), 0);
+    const loggedMinutes = pIssues.reduce((acc, i) => acc + (i.logged_minutes || 0), 0);
+    const storyPoints = pIssues.reduce((acc, i) => acc + (i.story_points || 0), 0);
+    const completionPct = total > 0 ? Math.round((done / total) * 100) : 0;
+
+    projectStatsMap.set(p.id, {
+      ...p,
+      stats: {
+        total,
+        todo,
+        inProgress,
+        inReview,
+        done,
+        overdue,
+        workingHours,
+        loggedMinutes,
+        storyPoints,
+        completionPct,
+      },
+    });
+  }
+
+  const teamCards = teams.map((t) => {
+    const memberIds = db.prepare('SELECT user_id FROM team_members WHERE team_id = ?').all(t.id).map((r) => r.user_id);
+    const memberCount = memberIds.length;
+    const projIds = db.prepare('SELECT project_id FROM team_projects WHERE team_id = ?').all(t.id).map((r) => r.project_id);
+    const projSet = new Set(projIds);
+    const teamProjects = projIds.map((pid) => projectStatsMap.get(pid)).filter(Boolean);
+
+    const members = memberIds
+      .map((uid) => userMap.get(uid))
+      .filter(Boolean)
+      .map((u) => {
+        const mIssues = issues.filter(
+          (i) => i.assignee_id === u.id && (projSet.size === 0 || projSet.has(i.project_id))
+        );
+        const total = mIssues.length;
+        const todo = mIssues.filter((i) => i.status === 'TODO').length;
+        const inProgress = mIssues.filter((i) => i.status === 'IN_PROGRESS').length;
+        const inReview = mIssues.filter((i) => i.status === 'IN_REVIEW').length;
+        const done = mIssues.filter((i) => i.status === 'DONE').length;
+        const overdue = mIssues.filter((i) => i.status !== 'DONE' && i.due_date && i.due_date < today).length;
+        const workingHours = mIssues.reduce((acc, i) => acc + (i.working_hours || 0), 0);
+        const loggedMinutes = mIssues.reduce((acc, i) => acc + (i.logged_minutes || 0), 0);
+        const completionPct = total > 0 ? Math.round((done / total) * 100) : 0;
+        return {
+          ...u,
+          stats: { total, todo, inProgress, inReview, done, overdue, workingHours, loggedMinutes, completionPct },
+        };
+      });
+
+    const agg = teamProjects.reduce(
+      (acc, p) => {
+        acc.total += p.stats.total;
+        acc.todo += p.stats.todo;
+        acc.inProgress += p.stats.inProgress;
+        acc.inReview += p.stats.inReview;
+        acc.done += p.stats.done;
+        acc.overdue += p.stats.overdue;
+        acc.workingHours += p.stats.workingHours;
+        acc.loggedMinutes += p.stats.loggedMinutes;
+        acc.storyPoints += p.stats.storyPoints;
+        return acc;
+      },
+      { total: 0, todo: 0, inProgress: 0, inReview: 0, done: 0, overdue: 0, workingHours: 0, loggedMinutes: 0, storyPoints: 0 }
+    );
+    agg.completionPct = agg.total > 0 ? Math.round((agg.done / agg.total) * 100) : 0;
+
+    return {
+      ...t,
+      memberCount,
+      projects: teamProjects,
+      members,
+      stats: agg,
+    };
+  });
+
+  const overall = {
+    teamCount: teams.length,
+    projectCount: projects.length,
+    totalIssues: issues.length,
+    doneIssues: issues.filter((i) => i.status === 'DONE').length,
+    overdueIssues: issues.filter((i) => i.status !== 'DONE' && i.due_date && i.due_date < today).length,
+    workingHours: issues.reduce((acc, i) => acc + (i.working_hours || 0), 0),
+    loggedMinutes: issues.reduce((acc, i) => acc + (i.logged_minutes || 0), 0),
+  };
+  overall.completionPct = overall.totalIssues > 0 ? Math.round((overall.doneIssues / overall.totalIssues) * 100) : 0;
+
+  res.json({ overall, teams: teamCards });
+});
+
+// ==================== SUPER ADMIN: TEAM WORKLOAD REPORT (LOGGED WORKING HOURS) ====================
+
+app.get('/api/admin/workload', requireSuperAdmin, (req, res) => {
+  const from = String(req.query.from || '').trim();
+  const to = String(req.query.to || '').trim();
+  const projectId = String(req.query.projectId || '').trim();
+  const rawLabels = String(req.query.labels || '').trim();
+  const labelFilterList = rawLabels ? rawLabels.split(',').map((s) => s.trim()).filter(Boolean) : [];
+
+  const teams = db.prepare('SELECT * FROM teams ORDER BY created_at ASC, name ASC').all();
+  const users = db.prepare('SELECT * FROM users WHERE is_active = 1 ORDER BY name ASC').all().map(sanitizeUser);
+  const userMap = new Map(users.map((u) => [u.id, u]));
+
+  const taskDateFilter = buildIssueDateWhere(req.query, 'i');
+  const where = ['i.deleted_at IS NULL', ...taskDateFilter.clauses];
+  const params = [...taskDateFilter.params];
+  if (from) {
+    where.push('substr(w.created_at, 1, 10) >= ?');
+    params.push(from);
+  }
+  if (to) {
+    where.push('substr(w.created_at, 1, 10) <= ?');
+    params.push(to);
+  }
+  if (projectId && projectId !== 'ALL') {
+    where.push('i.project_id = ?');
+    params.push(projectId);
+  }
+
+  let worklogs = db
+    .prepare(
+      `SELECT w.id, w.issue_id, w.author_id, w.time_spent_minutes, w.time_spent_display, w.description, w.created_at,
+              i.project_id, i.issue_key, i.title as issue_title, i.labels as issue_labels
+       FROM worklogs w
+       JOIN issues i ON i.id = w.issue_id
+       WHERE ${where.join(' AND ')}
+       ORDER BY w.created_at DESC`
+    )
+    .all(...params);
+
+  const issueWhere = ['i.deleted_at IS NULL', ...taskDateFilter.clauses].join(' AND ');
+  let issues = db
+    .prepare(`SELECT i.id, i.project_id, i.assignee_id, i.status, i.labels FROM issues i WHERE ${issueWhere}`)
+    .all(...taskDateFilter.params);
+
+  if (labelFilterList.length > 0) {
+    const matchesLabels = (raw) => {
+      let arr = [];
+      try {
+        arr = JSON.parse(raw || '[]');
+      } catch {
+        arr = [];
+      }
+      return labelFilterList.some((lf) => (lf === 'UNLABELED' ? arr.length === 0 : arr.includes(lf)));
+    };
+    worklogs = worklogs.filter((w) => matchesLabels(w.issue_labels));
+    issues = issues.filter((i) => matchesLabels(i.labels));
+  }
+
+  const availableLabels = db
+    .prepare('SELECT DISTINCT name FROM project_labels ORDER BY LOWER(name) ASC')
+    .all()
+    .map((r) => r.name);
+
+  const teamRows = teams.map((t) => {
+    const memberIds = db.prepare('SELECT user_id FROM team_members WHERE team_id = ?').all(t.id).map((r) => r.user_id);
+    const projIds = db.prepare('SELECT project_id FROM team_projects WHERE team_id = ?').all(t.id).map((r) => r.project_id);
+    const projSet = new Set(projIds);
+
+    const teamWorklogs = worklogs.filter((w) =>
+      projectId && projectId !== 'ALL'
+        ? w.project_id === projectId
+        : projSet.size > 0
+        ? projSet.has(w.project_id)
+        : true
+    );
+
+    const memberBreakdownRaw = memberIds
+      .map((uid) => userMap.get(uid))
+      .filter(Boolean)
+      .map((u) => {
+        const userTeamLogs = teamWorklogs.filter((w) => w.author_id === u.id);
+        const userAllLogs = worklogs.filter((w) => w.author_id === u.id);
+        const loggedMinutes = userTeamLogs.reduce((sum, w) => sum + (w.time_spent_minutes || 0), 0);
+        const allLoggedMinutes = userAllLogs.reduce((sum, w) => sum + (w.time_spent_minutes || 0), 0);
+
+        const userIssues = issues.filter(
+          (i) => i.assignee_id === u.id && (projectId && projectId !== 'ALL' ? i.project_id === projectId : projSet.has(i.project_id))
+        );
+        const tasksAssigned = userIssues.length;
+        const tasksDone = userIssues.filter((i) => i.status === 'DONE').length;
+
+        // Top tasks by logged minutes
+        const taskMap = new Map();
+        for (const w of userTeamLogs) {
+          const cur = taskMap.get(w.issue_id) || {
+            issue_id: w.issue_id,
+            issue_key: w.issue_key,
+            issue_title: w.issue_title,
+            minutes: 0,
+          };
+          cur.minutes += w.time_spent_minutes || 0;
+          taskMap.set(w.issue_id, cur);
+        }
+        const topTasks = Array.from(taskMap.values())
+          .sort((a, b) => b.minutes - a.minutes)
+          .slice(0, 5);
+
+        return {
+          ...u,
+          loggedMinutes,
+          allLoggedMinutes,
+          entriesCount: userTeamLogs.length,
+          tasksAssigned,
+          tasksDone,
+          topTasks,
+        };
+      });
+
+    const totalLoggedMinutes = memberBreakdownRaw.reduce((sum, m) => sum + m.loggedMinutes, 0);
+    const totalEntries = memberBreakdownRaw.reduce((sum, m) => sum + m.entriesCount, 0);
+    const avgMinutesPerMember =
+      memberBreakdownRaw.length > 0 ? Math.round(totalLoggedMinutes / memberBreakdownRaw.length) : 0;
+
+    const members = memberBreakdownRaw
+      .map((m) => ({
+        ...m,
+        sharePct: totalLoggedMinutes > 0 ? Math.round((m.loggedMinutes / totalLoggedMinutes) * 100) : 0,
+      }))
+      .sort((a, b) => b.loggedMinutes - a.loggedMinutes || a.name.localeCompare(b.name));
+
+    return {
+      ...t,
+      projectIds: projIds,
+      projectCount: projIds.length,
+      memberCount: members.length,
+      totalLoggedMinutes,
+      totalEntries,
+      avgMinutesPerMember,
+      members,
+    };
+  });
+
+  const activeMemberIds = new Set();
+  let totalLoggedMinutes = 0;
+  let totalEntries = 0;
+  for (const t of teamRows) {
+    totalLoggedMinutes += t.totalLoggedMinutes;
+    totalEntries += t.totalEntries;
+    for (const m of t.members) {
+      if (m.loggedMinutes > 0) activeMemberIds.add(m.id);
+    }
+  }
+
+  res.json({
+    availableLabels,
+    overall: {
+      teamCount: teamRows.length,
+      totalLoggedMinutes,
+      totalEntries,
+      activeMembersCount: activeMemberIds.size,
+    },
+    teams: teamRows,
+  });
+});
+
 app.get('/api/admin/email-templates', requireSuperAdmin, (_req, res) => {
   ensureEmailTemplates();
   res.json(db.prepare('SELECT * FROM email_templates ORDER BY rowid ASC').all());
@@ -861,6 +1398,39 @@ app.post('/api/admin/email-templates/:id/reset', requireSuperAdmin, (req, res) =
   res.json(db.prepare('SELECT * FROM email_templates WHERE id = ?').get(def.id));
 });
 
+app.get('/api/admin/notification-templates', requireSuperAdmin, (_req, res) => {
+  ensureNotificationTemplates();
+  res.json(db.prepare('SELECT * FROM notification_templates ORDER BY rowid ASC').all());
+});
+
+app.patch('/api/admin/notification-templates/:id', requireSuperAdmin, (req, res) => {
+  ensureNotificationTemplates();
+  const existing = db.prepare('SELECT * FROM notification_templates WHERE id = ?').get(req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Notification template not found' });
+  const { message_template, enabled } = req.body;
+  if (message_template !== undefined && !String(message_template).trim()) {
+    return res.status(400).json({ error: 'Notification message template cannot be empty.' });
+  }
+  db.prepare(
+    "UPDATE notification_templates SET message_template = ?, enabled = ?, updated_at = datetime('now') WHERE id = ?"
+  ).run(
+    message_template !== undefined ? String(message_template).trim() : existing.message_template,
+    enabled !== undefined ? (enabled ? 1 : 0) : existing.enabled,
+    existing.id
+  );
+  res.json(db.prepare('SELECT * FROM notification_templates WHERE id = ?').get(existing.id));
+});
+
+app.post('/api/admin/notification-templates/:id/reset', requireSuperAdmin, (req, res) => {
+  ensureNotificationTemplates();
+  const def = DEFAULT_NOTIFICATION_TEMPLATES.find((t) => t.id === req.params.id);
+  if (!def) return res.status(404).json({ error: 'Default notification template not found' });
+  db.prepare(
+    "UPDATE notification_templates SET message_template = ?, enabled = 1, updated_at = datetime('now') WHERE id = ?"
+  ).run(def.message_template, def.id);
+  res.json(db.prepare('SELECT * FROM notification_templates WHERE id = ?').get(def.id));
+});
+
 // ==================== BOOTSTRAP & SPACES/PROJECTS ====================
 
 app.get('/api/bootstrap', requireAuth, (req, res) => {
@@ -893,7 +1463,13 @@ app.get('/api/bootstrap', requireAuth, (req, res) => {
     recentActivity = recentActivity.filter((a) => allowedSet.has(a.project_id));
   }
 
-  res.json({ users, spaces, projects, sprints, projectLabels, projectFields, recentActivity });
+  let teams = db.prepare('SELECT * FROM teams ORDER BY created_at ASC, name ASC').all().map(hydrateTeam);
+  if (req.user.system_role !== 'super_admin') {
+    const myTeamIds = new Set(getUserManagedTeamIds(req.user.id));
+    teams = teams.filter((t) => myTeamIds.has(t.id));
+  }
+
+  res.json({ users, spaces, projects, sprints, projectLabels, projectFields, recentActivity, teams });
 });
 
 app.post('/api/spaces', requireAuth, (req, res) => {
@@ -920,6 +1496,7 @@ app.post('/api/spaces', requireAuth, (req, res) => {
 app.post('/api/projects', requireAuth, (req, res) => {
   const {
     space_id,
+    team_ids = [],
     name,
     key,
     description = '',
@@ -929,8 +1506,9 @@ app.post('/api/projects', requireAuth, (req, res) => {
     github_repo = '',
     github_default_branch = 'main',
   } = req.body;
-  if (!space_id || !name?.trim() || !key?.trim()) {
-    return res.status(400).json({ error: 'Space, project name, and key are required.' });
+  const resolvedSpaceId = space_id || db.prepare('SELECT id FROM spaces LIMIT 1').get()?.id;
+  if (!resolvedSpaceId || !name?.trim() || !key?.trim()) {
+    return res.status(400).json({ error: 'Project name and key are required.' });
   }
   const cleanKey = key.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
   if (!cleanKey) {
@@ -943,7 +1521,7 @@ app.post('/api/projects', requireAuth, (req, res) => {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
     `).run(
       id,
-      space_id,
+      resolvedSpaceId,
       name.trim(),
       cleanKey,
       description.trim(),
@@ -961,10 +1539,13 @@ app.post('/api/projects', requireAuth, (req, res) => {
       `).run(uid('spr'), id, `${cleanKey} Sprint 1`, 'Initial sprint');
     }
 
-    if (req.user.system_role === 'project_manager') {
-      const pmTeams = db.prepare('SELECT team_id FROM team_members WHERE user_id = ?').all(req.user.id);
-      const insProj = db.prepare('INSERT OR IGNORE INTO team_projects (team_id, project_id) VALUES (?, ?)');
-      for (const t of pmTeams) insProj.run(t.team_id, id);
+    const insProj = db.prepare('INSERT OR IGNORE INTO team_projects (team_id, project_id) VALUES (?, ?)');
+    if (Array.isArray(team_ids) && team_ids.length > 0) {
+      for (const tid of team_ids) insProj.run(tid, id);
+    }
+    if (req.user.system_role === 'director' || req.user.system_role === 'vertical_lead') {
+      const managedTeams = getUserManagedTeamIds(req.user.id);
+      for (const tid of managedTeams) insProj.run(tid, id);
     }
 
     res.status(201).json(sanitizeProject(db.prepare('SELECT * FROM projects WHERE id = ?').get(id)));
@@ -1108,6 +1689,7 @@ app.post('/api/issues', requireAuth, (req, res) => {
     working_hours = null,
     labels = [],
     custom_fields = {},
+    participants = [],
   } = req.body;
 
   if (!project_id || !title?.trim()) {
@@ -1120,6 +1702,14 @@ app.post('/api/issues', requireAuth, (req, res) => {
     return res.status(403).json({ error: 'You do not have team access to this project.' });
   }
 
+  const parsedWorkingHours =
+    working_hours !== '' && working_hours !== null && working_hours !== undefined && !Number.isNaN(Number(working_hours))
+      ? Number(working_hours)
+      : null;
+  if (status === 'DONE' && parsedWorkingHours === null) {
+    return res.status(400).json({ error: 'Cannot mark task as completed: Please add Working Hours first.' });
+  }
+
   const nextCounter = project.issue_counter + 1;
   db.prepare('UPDATE projects SET issue_counter = ? WHERE id = ?').run(nextCounter, project_id);
 
@@ -1127,7 +1717,6 @@ app.post('/api/issues', requireAuth, (req, res) => {
   const id = uid('iss');
   const maxPosRow = db.prepare('SELECT COALESCE(MAX(position), -1) as m FROM issues WHERE project_id = ? AND status = ?').get(project_id, status);
   const position = (maxPosRow?.m ?? -1) + 1;
-
   db.prepare(`
     INSERT INTO issues (
       id, project_id, sprint_id, parent_id, epic_id, issue_key, type, title,
@@ -1151,11 +1740,27 @@ app.post('/api/issues', requireAuth, (req, res) => {
     due_date || null,
     start_date || null,
     story_points !== '' && story_points !== null ? Number(story_points) : null,
-    working_hours !== '' && working_hours !== null ? Number(working_hours) : null,
+    parsedWorkingHours,
     JSON.stringify(Array.isArray(labels) ? labels : []),
     JSON.stringify(custom_fields && typeof custom_fields === 'object' ? custom_fields : {}),
     position
   );
+
+  if (Array.isArray(participants) && participants.length > 0) {
+    const { addedUserIds } = syncIssueParticipants(id, participants, parsedWorkingHours);
+    for (const pUid of addedUserIds) {
+      if (pUid !== assignee_id) {
+        createNotification(
+          pUid,
+          req.user.id,
+          id,
+          project_id,
+          'participated',
+          `${req.user.name} added you as Participated on ${issueKey}: "${title.trim()}"`
+        );
+      }
+    }
+  }
 
   logActivity(id, project_id, req.user.id, 'created', null, null, issueKey);
   if (assignee_id) {
@@ -1179,6 +1784,27 @@ app.patch('/api/issues/:id', requireAuth, (req, res) => {
   }
 
   const actorId = req.user.id;
+  const nextStatus = Object.prototype.hasOwnProperty.call(req.body, 'status')
+    ? req.body.status
+    : existing.status;
+  const nextWorkingHours = Object.prototype.hasOwnProperty.call(req.body, 'working_hours')
+    ? req.body.working_hours === '' || req.body.working_hours === null || req.body.working_hours === undefined
+      ? null
+      : Number(req.body.working_hours)
+    : existing.working_hours;
+  if (
+    nextStatus === 'DONE' &&
+    (nextWorkingHours === null || nextWorkingHours === undefined || Number.isNaN(nextWorkingHours)) &&
+    (Object.prototype.hasOwnProperty.call(req.body, 'status') ||
+      Object.prototype.hasOwnProperty.call(req.body, 'working_hours'))
+  ) {
+    const msg =
+      existing.status === 'DONE' && Object.prototype.hasOwnProperty.call(req.body, 'working_hours')
+        ? 'Cannot remove Working Hours while the task is marked as completed.'
+        : 'Cannot mark task as completed: Please add Working Hours first.';
+    return res.status(400).json({ error: msg });
+  }
+
   const updatable = [
     'title',
     'description',
@@ -1237,8 +1863,41 @@ app.patch('/api/issues/:id', requireAuth, (req, res) => {
     }
   }
 
-  if (updates.length > 0) {
+  if (Array.isArray(req.body.participants)) {
+    const baseWh = Object.prototype.hasOwnProperty.call(req.body, 'working_hours')
+      ? req.body.working_hours === '' || req.body.working_hours === null
+        ? null
+        : Number(req.body.working_hours)
+      : existing.working_hours;
+    const { addedUserIds } = syncIssueParticipants(existing.id, req.body.participants, baseWh);
+    if (addedUserIds.length > 0) {
+      logActivity(
+        existing.id,
+        existing.project_id,
+        actorId,
+        'updated',
+        'participants',
+        null,
+        addedUserIds.map((id) => getUserName(id)).join(', ')
+      );
+      for (const pUid of addedUserIds) {
+        createNotification(
+          pUid,
+          actorId,
+          existing.id,
+          existing.project_id,
+          'participated',
+          `${req.user.name} added you as Participated on ${existing.issue_key}: "${existing.title}"`
+        );
+      }
+    }
     updates.push("updated_at = datetime('now')");
+  }
+
+  if (updates.length > 0) {
+    if (!updates.includes("updated_at = datetime('now')")) {
+      updates.push("updated_at = datetime('now')");
+    }
     params.push(existing.id);
     db.prepare(`UPDATE issues SET ${updates.join(', ')} WHERE id = ?`).run(...params);
 
@@ -1252,18 +1911,18 @@ app.patch('/api/issues/:id', requireAuth, (req, res) => {
         'assigned',
         `${req.user.name} assigned ${updated.issue_key}: "${updated.title}" to you`
       );
-    } else if (updated.assignee_id) {
+    } else {
       const changedFields = updates
         .map((u) => u.split(' = ')[0])
         .filter((f) => f !== 'updated_at' && f !== 'position');
       if (changedFields.length > 0) {
-        createNotification(
-          updated.assignee_id,
+        const fieldsText = changedFields.join(', ').replace(/_id/g, '');
+        notifyIssueStakeholders(
+          updated,
           actorId,
-          updated.id,
-          updated.project_id,
           'updated',
-          `${req.user.name} updated ${changedFields.join(', ').replace(/_id/g, '')} on ${updated.issue_key}`
+          `${req.user.name} updated ${fieldsText} on ${updated.issue_key}`,
+          { fields: fieldsText }
         );
       }
     }
@@ -1312,7 +1971,7 @@ app.post('/api/issues/:id/branches', requireAuth, async (req, res) => {
         headers: {
           Authorization: `Bearer ${tokenOverride}`,
           Accept: 'application/vnd.github+json',
-          'User-Agent': 'TaskTracker-Jira',
+          'User-Agent': 'HNW-Task-Tracker',
         },
       });
       if (!refRes.ok) {
@@ -1328,7 +1987,7 @@ app.post('/api/issues/:id/branches', requireAuth, async (req, res) => {
           Authorization: `Bearer ${tokenOverride}`,
           Accept: 'application/vnd.github+json',
           'Content-Type': 'application/json',
-          'User-Agent': 'TaskTracker-Jira',
+          'User-Agent': 'HNW-Task-Tracker',
         },
         body: JSON.stringify({
           ref: `refs/heads/${branchName}`,
@@ -1355,16 +2014,13 @@ app.post('/api/issues/:id/branches', requireAuth, async (req, res) => {
   `).run(id, issue.id, issue.project_id, req.user.id, repo, sourceBranch, branchName, branchUrl, syncedToGithub);
 
   logActivity(issue.id, issue.project_id, req.user.id, 'created_branch', 'branch', sourceBranch, branchName);
-  if (issue.assignee_id) {
-    createNotification(
-      issue.assignee_id,
-      req.user.id,
-      issue.id,
-      issue.project_id,
-      'updated',
-      `${req.user.name} created branch ${branchName} on ${issue.issue_key}`
-    );
-  }
+  notifyIssueStakeholders(
+    issue,
+    req.user.id,
+    'updated',
+    `${req.user.name} created branch ${branchName} on ${issue.issue_key}`,
+    { fields: `branch ${branchName}` }
+  );
 
   const created = db.prepare(`
     SELECT b.*, u.name as creator_name
@@ -1397,16 +2053,14 @@ app.post('/api/issues/:id/comments', requireAuth, (req, res) => {
     body.trim()
   );
   logActivity(issue.id, issue.project_id, req.user.id, 'commented', 'comment', null, body.trim().slice(0, 80));
-  if (issue.assignee_id) {
-    createNotification(
-      issue.assignee_id,
-      req.user.id,
-      issue.id,
-      issue.project_id,
-      'commented',
-      `${req.user.name} commented on ${issue.issue_key}: "${body.trim().slice(0, 50)}"`
-    );
-  }
+  const preview = body.trim().slice(0, 50);
+  notifyIssueStakeholders(
+    issue,
+    req.user.id,
+    'commented',
+    `${req.user.name} commented on ${issue.issue_key}: "${preview}"`,
+    { comment_preview: preview }
+  );
 
   const created = db.prepare(`
     SELECT c.*, u.name as author_name, u.initials as author_initials, u.avatar_color as author_color
@@ -1462,16 +2116,13 @@ app.post('/api/issues/:id/worklogs', requireAuth, (req, res) => {
   `).run(id, issue.id, req.user.id, minutes, display, description.trim());
 
   logActivity(issue.id, issue.project_id, req.user.id, 'logged_work', 'worklog', null, display);
-  if (issue.assignee_id) {
-    createNotification(
-      issue.assignee_id,
-      req.user.id,
-      issue.id,
-      issue.project_id,
-      'worklog',
-      `${req.user.name} logged ${display} on ${issue.issue_key}`
-    );
-  }
+  notifyIssueStakeholders(
+    issue,
+    req.user.id,
+    'worklog',
+    `${req.user.name} logged ${display} on ${issue.issue_key}`,
+    { time_spent: display }
+  );
 
   const created = db.prepare(`
     SELECT w.*, u.name as author_name, u.initials as author_initials, u.avatar_color as author_color
@@ -1692,5 +2343,5 @@ if (fs.existsSync(distDir)) {
 }
 
 app.listen(PORT, () => {
-  console.log(`TaskTracker Jira server running on http://localhost:${PORT}`);
+  console.log(`HNW Task Tracker server running on http://localhost:${PORT}`);
 });

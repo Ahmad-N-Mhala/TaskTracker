@@ -14,6 +14,7 @@ import {
   Check,
   ExternalLink,
   Link2,
+  AlertCircle,
 } from 'lucide-react';
 import { api } from '../api/client';
 import {
@@ -27,10 +28,15 @@ import {
 } from '../constants/jira';
 import { IssueTypeIcon, PriorityIcon, UserAvatar, LabelChip } from './Icons';
 import CreateBranchModal from './CreateBranchModal';
+import StatusDropdown from './StatusDropdown';
+import JiraSelect from './JiraSelect';
+import PageLoader from './PageLoader';
 
 export default function IssueDetailModal({
   issueId,
   onClose,
+  onSelectIssue,
+  allIssues = [],
   users,
   sprints,
   projectLabels = [],
@@ -50,6 +56,7 @@ export default function IssueDetailModal({
   const [workTime, setWorkTime] = useState('');
   const [workDesc, setWorkDesc] = useState('');
   const [workError, setWorkError] = useState('');
+  const [patchError, setPatchError] = useState('');
   const [subtaskTitle, setSubtaskTitle] = useState('');
   const [newLabel, setNewLabel] = useState('');
   const [showCreateBranch, setShowCreateBranch] = useState(false);
@@ -59,6 +66,7 @@ export default function IssueDetailModal({
   const load = async () => {
     if (!issueId) return;
     setLoading(true);
+    setPatchError('');
     try {
       const res = await api.getIssue(issueId);
       setData(res);
@@ -73,15 +81,29 @@ export default function IssueDetailModal({
     load();
   }, [issueId]);
 
+  useEffect(() => {
+    if (!issueId) return;
+    const onKey = (e) => {
+      if (e.key === 'Escape' && !showCreateBranch) onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [issueId, showCreateBranch, onClose]);
+
   if (!issueId) return null;
 
   const patch = async (fields) => {
-    const updated = await api.updateIssue(issueId, {
-      ...fields,
-      actor_id: currentUser?.id || 'u_ahmad',
-    });
-    await load();
-    onIssueUpdated?.(updated);
+    setPatchError('');
+    try {
+      const updated = await api.updateIssue(issueId, {
+        ...fields,
+        actor_id: currentUser?.id || 'u_ahmad',
+      });
+      await load();
+      onIssueUpdated?.(updated);
+    } catch (err) {
+      setPatchError(err.message || 'Failed to update task');
+    }
   };
 
   const handleSaveTitle = async () => {
@@ -147,16 +169,21 @@ export default function IssueDetailModal({
   };
 
   const handleToggleSubtask = async (sub) => {
-    await api.updateIssue(sub.id, {
-      status: sub.status === 'DONE' ? 'TODO' : 'DONE',
-      actor_id: currentUser?.id || 'u_ahmad',
-    });
-    await load();
-    onIssueUpdated?.();
+    setPatchError('');
+    try {
+      await api.updateIssue(sub.id, {
+        status: sub.status === 'DONE' ? 'TODO' : 'DONE',
+        actor_id: currentUser?.id || 'u_ahmad',
+      });
+      await load();
+      onIssueUpdated?.();
+    } catch (err) {
+      setPatchError(err.message || 'Failed to update subtask');
+    }
   };
 
   const handleDelete = async () => {
-    if (!window.confirm(`Delete ${data?.issue?.issue_key}? This cannot be undone.`)) return;
+    if (!window.confirm(`Move ${data?.issue?.issue_key} to Deleted Tasks? A Super Admin can restore it later.`)) return;
     await api.deleteIssue(issueId);
     onIssueDeleted?.(issueId);
     onClose();
@@ -182,7 +209,7 @@ export default function IssueDetailModal({
         onClick={(e) => e.stopPropagation()}
       >
         {loading || !issue ? (
-          <div className="p-12 text-center text-[#6B778C]">Loading issue details...</div>
+          <PageLoader compact label="Loading issue details..." />
         ) : (
           <>
             {/* Top Bar */}
@@ -192,19 +219,45 @@ export default function IssueDetailModal({
                 <span className="hidden sm:inline">/</span>
                 <span className="truncate">{issue.project_name}</span>
                 <span>/</span>
+                {issue.parent_id && (() => {
+                  const parentIss = allIssues.find((i) => i.id === issue.parent_id);
+                  return parentIss ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => onSelectIssue?.(parentIss.id)}
+                        className="font-mono text-[12px] font-semibold text-[#0052CC] hover:underline shrink-0 cursor-pointer"
+                        title={`Back to parent ${parentIss.issue_key}`}
+                      >
+                        {parentIss.issue_key}
+                      </button>
+                      <span>/</span>
+                    </>
+                  ) : null;
+                })()}
                 <div className="flex items-center gap-1.5">
-                  <IssueTypeIcon type={issue.type} size={14} />
-                  <select
+                  <JiraSelect
                     value={issue.type}
-                    onChange={(e) => patch({ type: e.target.value })}
-                    className="font-mono text-[13px] font-semibold text-[#172B4D] bg-transparent hover:bg-[#EBECF0] rounded px-1 py-0.5 cursor-pointer focus:outline-none"
-                  >
-                    {ISSUE_TYPES.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {issue.issue_key} ({t.label})
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => patch({ type: val })}
+                    menuWidth={180}
+                    className="h-7 px-2 text-[12.5px] font-mono font-semibold border-transparent bg-transparent hover:bg-[#EBECF0]"
+                    renderTrigger={() => (
+                      <span className="flex items-center gap-1.5">
+                        <IssueTypeIcon type={issue.type} size={13} />
+                        <span>{issue.issue_key}</span>
+                      </span>
+                    )}
+                    options={ISSUE_TYPES.map((t) => ({
+                      value: t.id,
+                      label: t.label,
+                      render: () => (
+                        <span className="flex items-center gap-2">
+                          <IssueTypeIcon type={t.id} size={13} />
+                          <span>{t.label}</span>
+                        </span>
+                      ),
+                    }))}
+                  />
                 </div>
               </div>
 
@@ -240,6 +293,24 @@ export default function IssueDetailModal({
             </div>
 
             {/* Body */}
+            {patchError && (
+              <div
+                role="alert"
+                className="px-6 py-3 bg-[#FFEBE6] border-b border-[#FF8F73] text-[#BF2600] text-[13px] font-medium flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-2">
+                  <AlertCircle size={16} className="text-[#DE350B] shrink-0" />
+                  <span>{patchError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPatchError('')}
+                  className="text-[#BF2600] hover:underline text-[12px] font-semibold cursor-pointer shrink-0"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
             <div className="grid grid-cols-1 lg:grid-cols-12">
               {/* Left Column */}
               <div className="lg:col-span-7 p-6 space-y-6 border-b lg:border-b-0 lg:border-r border-[#DFE1E6]">
@@ -338,33 +409,55 @@ export default function IssueDetailModal({
                       </h4>
                     </div>
                     <div className="space-y-1.5 mb-2">
-                      {data.subtasks.map((sub) => (
-                        <div
-                          key={sub.id}
-                          className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px]"
-                        >
-                          <button
-                            onClick={() => handleToggleSubtask(sub)}
-                            className="flex items-center gap-2 text-left min-w-0 cursor-pointer"
+                      {data.subtasks.map((sub) => {
+                        const subStatus = STATUS_MAP[sub.status] || STATUS_MAP.TODO;
+                        const subAssignee = sub.assignee_id ? userMap[sub.assignee_id] : null;
+                        return (
+                          <div
+                            key={sub.id}
+                            className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-[#FAFBFC] hover:bg-[#F4F5F7] border border-[#DFE1E6] rounded-[4px] transition"
                           >
-                            {sub.status === 'DONE' ? (
-                              <CheckSquare size={15} className="text-[#00875A] shrink-0" />
-                            ) : (
-                              <Square size={15} className="text-[#6B778C] shrink-0" />
-                            )}
-                            <span className="font-mono text-[11.5px] text-[#5E6C84] shrink-0">
-                              {sub.issue_key}
-                            </span>
-                            <span
-                              className={`text-[13px] truncate ${
-                                sub.status === 'DONE' ? 'line-through text-[#6B778C]' : 'text-[#172B4D]'
-                              }`}
-                            >
-                              {sub.title}
-                            </span>
-                          </button>
-                        </div>
-                      ))}
+                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                              <button
+                                type="button"
+                                onClick={() => handleToggleSubtask(sub)}
+                                title={sub.status === 'DONE' ? 'Mark To Do' : 'Mark Done'}
+                                className="shrink-0 cursor-pointer"
+                              >
+                                {sub.status === 'DONE' ? (
+                                  <CheckSquare size={15} className="text-[#00875A]" />
+                                ) : (
+                                  <Square size={15} className="text-[#6B778C]" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onSelectIssue?.(sub.id)}
+                                className="flex items-center gap-2 text-left min-w-0 flex-1 cursor-pointer group"
+                              >
+                                <IssueTypeIcon type="subtask" size={14} />
+                                <span className="font-mono text-[11.5px] font-medium text-[#5E6C84] group-hover:text-[#0052CC] shrink-0">
+                                  {sub.issue_key}
+                                </span>
+                                <span
+                                  className={`text-[13px] truncate group-hover:text-[#0052CC] ${
+                                    sub.status === 'DONE' ? 'line-through text-[#6B778C]' : 'text-[#172B4D]'
+                                  }`}
+                                >
+                                  {sub.title}
+                                </span>
+                              </button>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <PriorityIcon priority={sub.priority} size={13} />
+                              <span className={`px-1.5 py-0.5 rounded-[3px] text-[10px] font-bold uppercase ${subStatus.badge}`}>
+                                {subStatus.label}
+                              </span>
+                              <UserAvatar user={subAssignee} size={20} />
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
 
                     <form onSubmit={handleAddSubtask} className="flex items-center gap-2">
@@ -594,17 +687,17 @@ export default function IssueDetailModal({
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5E6C84] mb-1.5">
                     Status
                   </label>
-                  <select
+                  <StatusDropdown
+                    size="md"
                     value={issue.status}
-                    onChange={(e) => patch({ status: e.target.value })}
-                    className={`h-8 px-3 rounded-[3px] text-[12px] font-bold cursor-pointer focus:outline-none ${st.bg} ${st.text}`}
-                  >
-                    {STATUSES.map((s) => (
-                      <option key={s.id} value={s.id} className="bg-white text-[#172B4D]">
-                        {s.label}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(nextStatus) => patch({ status: nextStatus })}
+                  />
+                  {patchError && patchError.toLowerCase().includes('working hours') && (
+                    <div className="mt-1.5 text-[12px] font-medium text-[#BF2600] flex items-center gap-1.5">
+                      <AlertCircle size={13} className="shrink-0" />
+                      <span>{patchError}</span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="border border-[#DFE1E6] rounded-[4px] bg-white divide-y divide-[#EBECF0]">
@@ -612,18 +705,36 @@ export default function IssueDetailModal({
                   <div className="p-3 flex items-center justify-between gap-2">
                     <span className="text-[12.5px] font-semibold text-[#5E6C84]">Assignee</span>
                     <div className="flex items-center gap-2">
-                      <select
+                      <JiraSelect
                         value={issue.assignee_id || ''}
-                        onChange={(e) => patch({ assignee_id: e.target.value || null })}
-                        className="text-[13px] text-[#172B4D] bg-transparent hover:bg-[#F4F5F7] rounded px-1.5 py-1 cursor-pointer focus:outline-none"
-                      >
-                        <option value="">Unassigned</option>
-                        {users.map((u) => (
-                          <option key={u.id} value={u.id}>
-                            {u.name}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(val) => patch({ assignee_id: val || null })}
+                        searchable
+                        align="right"
+                        menuWidth={230}
+                        className="h-8 px-2 text-[13px] border-transparent bg-transparent hover:bg-[#F4F5F7] w-44"
+                        options={[
+                          {
+                            value: '',
+                            label: 'Unassigned',
+                            render: () => (
+                              <span className="flex items-center gap-2 text-[#6B778C]">
+                                <UserAvatar user={null} size={20} />
+                                <span>Unassigned</span>
+                              </span>
+                            ),
+                          },
+                          ...users.map((u) => ({
+                            value: u.id,
+                            label: u.name,
+                            render: () => (
+                              <span className="flex items-center gap-2 truncate">
+                                <UserAvatar user={u} size={20} />
+                                <span className="truncate">{u.name}</span>
+                              </span>
+                            ),
+                          })),
+                        ]}
+                      />
                       {currentUser && issue.assignee_id !== currentUser.id && (
                         <button
                           onClick={() => patch({ assignee_id: currentUser.id })}
@@ -635,39 +746,145 @@ export default function IssueDetailModal({
                     </div>
                   </div>
 
+                  {/* Participated (Multiple assignees with per-user working hours) */}
+                  <div className="p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[12.5px] font-semibold text-[#5E6C84]">
+                        Participated ({(issue.participants || []).length})
+                      </span>
+                      <div className="w-44">
+                        <JiraSelect
+                          value=""
+                          searchable
+                          align="right"
+                          placeholder="+ Add..."
+                          menuWidth={230}
+                          className="h-7 px-2 text-[12px] border-transparent bg-transparent hover:bg-[#F4F5F7] w-full"
+                          onChange={(uid) => {
+                            if (!uid) return;
+                            const cur = issue.participants || [];
+                            if (cur.some((p) => p.user_id === uid)) return;
+                            const next = [
+                              ...cur.map((p) => ({ user_id: p.user_id, working_hours: p.working_hours })),
+                              { user_id: uid, working_hours: issue.working_hours ?? null },
+                            ];
+                            patch({ participants: next });
+                          }}
+                          options={users
+                            .filter((u) => !(issue.participants || []).some((p) => p.user_id === u.id))
+                            .map((u) => ({
+                              value: u.id,
+                              label: u.name,
+                              render: () => (
+                                <span className="flex items-center gap-2 truncate">
+                                  <UserAvatar user={u} size={18} />
+                                  <span className="truncate">{u.name}</span>
+                                </span>
+                              ),
+                            }))}
+                        />
+                      </div>
+                    </div>
+
+                    {(issue.participants || []).length > 0 && (
+                      <div className="space-y-1.5">
+                        {(issue.participants || []).map((p) => (
+                          <div
+                            key={p.user_id}
+                            className="flex items-center justify-between gap-2 px-2 py-1 rounded-[4px] bg-[#FAFBFC] border border-[#EBECF0]"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <UserAvatar user={p} size={20} />
+                              <span className="text-[12px] font-medium text-[#172B4D] truncate">{p.name}</span>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.5"
+                                defaultValue={p.working_hours ?? ''}
+                                key={`${p.user_id}-${p.working_hours}`}
+                                onBlur={(e) => {
+                                  const raw = e.target.value;
+                                  const nextWh = raw === '' ? null : Number(raw);
+                                  if (nextWh === (p.working_hours ?? null)) return;
+                                  const next = (issue.participants || []).map((item) => ({
+                                    user_id: item.user_id,
+                                    working_hours: item.user_id === p.user_id ? nextWh : item.working_hours,
+                                  }));
+                                  patch({ participants: next });
+                                }}
+                                placeholder="0"
+                                title="Participant working hours"
+                                className="w-16 h-6 px-1.5 text-[11.5px] bg-white border border-[#DFE1E6] rounded-[3px] text-right focus:border-[#0052CC] focus:outline-none"
+                              />
+                              <span className="text-[11px] text-[#6B778C]">h</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const next = (issue.participants || [])
+                                    .filter((item) => item.user_id !== p.user_id)
+                                    .map((item) => ({
+                                      user_id: item.user_id,
+                                      working_hours: item.working_hours,
+                                    }));
+                                  patch({ participants: next });
+                                }}
+                                className="p-0.5 rounded hover:bg-[#FFEBE6] text-[#6B778C] hover:text-[#BF2600] cursor-pointer"
+                                title="Remove participant"
+                              >
+                                <X size={12} />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
                   {/* Reporter */}
                   <div className="p-3 flex items-center justify-between gap-2">
                     <span className="text-[12.5px] font-semibold text-[#5E6C84]">Reporter</span>
-                    <select
+                    <JiraSelect
                       value={issue.reporter_id || ''}
-                      onChange={(e) => patch({ reporter_id: e.target.value || null })}
-                      className="text-[13px] text-[#172B4D] bg-transparent hover:bg-[#F4F5F7] rounded px-1.5 py-1 cursor-pointer focus:outline-none"
-                    >
-                      {users.map((u) => (
-                        <option key={u.id} value={u.id}>
-                          {u.name}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => patch({ reporter_id: val || null })}
+                      searchable
+                      align="right"
+                      menuWidth={230}
+                      className="h-8 px-2 text-[13px] border-transparent bg-transparent hover:bg-[#F4F5F7] w-44"
+                      options={users.map((u) => ({
+                        value: u.id,
+                        label: u.name,
+                        render: () => (
+                          <span className="flex items-center gap-2 truncate">
+                            <UserAvatar user={u} size={20} />
+                            <span className="truncate">{u.name}</span>
+                          </span>
+                        ),
+                      }))}
+                    />
                   </div>
 
                   {/* Priority */}
                   <div className="p-3 flex items-center justify-between gap-2">
                     <span className="text-[12.5px] font-semibold text-[#5E6C84]">Priority</span>
-                    <div className="flex items-center gap-1.5">
-                      <PriorityIcon priority={issue.priority} size={15} />
-                      <select
-                        value={issue.priority}
-                        onChange={(e) => patch({ priority: e.target.value })}
-                        className="text-[13px] text-[#172B4D] bg-transparent hover:bg-[#F4F5F7] rounded px-1.5 py-1 cursor-pointer focus:outline-none"
-                      >
-                        {PRIORITIES.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                    <JiraSelect
+                      value={issue.priority}
+                      onChange={(val) => patch({ priority: val })}
+                      align="right"
+                      menuWidth={170}
+                      className="h-8 px-2 text-[13px] border-transparent bg-transparent hover:bg-[#F4F5F7] w-36"
+                      options={PRIORITIES.map((p) => ({
+                        value: p.id,
+                        label: p.label,
+                        render: () => (
+                          <span className="flex items-center gap-1.5">
+                            <PriorityIcon priority={p.id} size={15} />
+                            <span>{p.label}</span>
+                          </span>
+                        ),
+                      }))}
+                    />
                   </div>
 
                   {/* Deadline / Due Date */}
@@ -713,23 +930,36 @@ export default function IssueDetailModal({
                   {/* Sprint */}
                   <div className="p-3 flex items-center justify-between gap-2">
                     <span className="text-[12.5px] font-semibold text-[#5E6C84]">Sprint</span>
-                    <select
+                    <JiraSelect
                       value={issue.sprint_id || ''}
-                      onChange={(e) => patch({ sprint_id: e.target.value || null })}
-                      className="text-[13px] text-[#172B4D] bg-transparent hover:bg-[#F4F5F7] rounded px-1.5 py-1 cursor-pointer focus:outline-none max-w-[170px]"
-                    >
-                      <option value="">Backlog</option>
-                      {projectSprints.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => patch({ sprint_id: val || null })}
+                      align="right"
+                      menuWidth={200}
+                      className="h-8 px-2 text-[13px] border-transparent bg-transparent hover:bg-[#F4F5F7] w-44"
+                      options={[
+                        { value: '', label: 'Backlog' },
+                        ...projectSprints.map((s) => ({ value: s.id, label: s.name })),
+                      ]}
+                    />
                   </div>
 
                   {/* Working Hours */}
-                  <div className="p-3 flex items-center justify-between gap-2">
-                    <span className="text-[12.5px] font-semibold text-[#5E6C84]">Working Hours</span>
+                  <div
+                    className={`p-3 flex items-center justify-between gap-2 transition ${
+                      patchError && patchError.toLowerCase().includes('working hours')
+                        ? 'bg-[#FFEBE6]/60'
+                        : ''
+                    }`}
+                  >
+                    <span
+                      className={`text-[12.5px] font-semibold ${
+                        patchError && patchError.toLowerCase().includes('working hours')
+                          ? 'text-[#BF2600]'
+                          : 'text-[#5E6C84]'
+                      }`}
+                    >
+                      Working Hours
+                    </span>
                     <div className="flex items-center gap-1.5">
                       <input
                         type="number"
@@ -740,7 +970,11 @@ export default function IssueDetailModal({
                           patch({ working_hours: e.target.value === '' ? null : Number(e.target.value) })
                         }
                         placeholder="—"
-                        className="w-20 text-right text-[13px] border border-[#DFE1E6] rounded px-2 py-0.5 bg-white"
+                        className={`w-20 text-right text-[13px] border rounded px-2 py-0.5 bg-white ${
+                          patchError && patchError.toLowerCase().includes('working hours')
+                            ? 'border-[#DE350B] ring-1 ring-[#DE350B]'
+                            : 'border-[#DFE1E6]'
+                        }`}
                       />
                       <span className="text-[12px] text-[#6B778C]">hrs</span>
                     </div>
@@ -771,18 +1005,17 @@ export default function IssueDetailModal({
                       <div key={fld.id} className="p-3 flex items-center justify-between gap-2">
                         <span className="text-[12.5px] font-semibold text-[#5E6C84]">{fld.name}</span>
                         {fld.field_type === 'select' ? (
-                          <select
+                          <JiraSelect
                             value={val}
-                            onChange={(e) => updateCustom(e.target.value)}
-                            className="text-[13px] text-[#172B4D] bg-transparent hover:bg-[#F4F5F7] rounded px-1.5 py-1 cursor-pointer focus:outline-none max-w-[170px]"
-                          >
-                            <option value="">None</option>
-                            {(fld.options || []).map((opt) => (
-                              <option key={opt} value={opt}>
-                                {opt}
-                              </option>
-                            ))}
-                          </select>
+                            onChange={updateCustom}
+                            align="right"
+                            menuWidth={190}
+                            className="h-8 px-2 text-[13px] border-transparent bg-transparent hover:bg-[#F4F5F7] w-44"
+                            options={[
+                              { value: '', label: 'None' },
+                              ...(fld.options || []).map((opt) => ({ value: opt, label: opt })),
+                            ]}
+                          />
                         ) : (
                           <input
                             type={fld.field_type === 'number' ? 'number' : fld.field_type === 'date' ? 'date' : 'text'}
@@ -816,24 +1049,24 @@ export default function IssueDetailModal({
                     </div>
 
                     {availableLabels.length > 0 && (
-                      <select
+                      <JiraSelect
                         value=""
-                        onChange={(e) => {
-                          if (!e.target.value) return;
-                          const next = Array.from(new Set([...(issue.labels || []), e.target.value]));
+                        onChange={(val) => {
+                          if (!val) return;
+                          const next = Array.from(new Set([...(issue.labels || []), val]));
                           patch({ labels: next });
                         }}
-                        className="w-full h-7 px-2 text-[12px] border border-[#DFE1E6] rounded bg-white text-[#42526E]"
-                      >
-                        <option value="">Select from project labels...</option>
-                        {availableLabels
+                        placeholder="Select from project labels..."
+                        className="w-full h-7 px-2 text-[12px] bg-white"
+                        menuWidth={220}
+                        options={availableLabels
                           .filter((l) => !(issue.labels || []).includes(l.name))
-                          .map((l) => (
-                            <option key={l.id} value={l.name}>
-                              {l.name}
-                            </option>
-                          ))}
-                      </select>
+                          .map((l) => ({
+                            value: l.name,
+                            label: l.name,
+                            render: () => <LabelChip name={l.name} color={l.color} />,
+                          }))}
+                      />
                     )}
 
                     <form

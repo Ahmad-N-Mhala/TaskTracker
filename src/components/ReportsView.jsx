@@ -22,20 +22,29 @@ import {
   formatDateTime,
   formatMinutes,
   getDueDateState,
+  matchesIssueSearch,
 } from '../constants/jira';
 import { IssueTypeIcon, PriorityIcon, UserAvatar, LabelChip } from './Icons';
+import JiraSelect from './JiraSelect';
+import TableFilterDrawer, { FilterButton } from './TableFilterDrawer';
 
 function getUrlParam(key, fallback = '') {
   return new URLSearchParams(window.location.search).get(key) ?? fallback;
 }
 
+function getUrlArrayParam(key) {
+  const raw = new URLSearchParams(window.location.search).get(key);
+  if (!raw || raw === 'ALL') return [];
+  return raw.split(',').map((s) => s.trim()).filter(Boolean);
+}
+
 function setUrlParams(updates) {
   const url = new URL(window.location.href);
   for (const [k, v] of Object.entries(updates)) {
-    if (v === '' || v === null || v === undefined || v === 'ALL' || v === false) {
+    if (v === '' || v === null || v === undefined || v === 'ALL' || v === false || (Array.isArray(v) && v.length === 0)) {
       url.searchParams.delete(k);
     } else {
-      url.searchParams.set(k, String(v));
+      url.searchParams.set(k, Array.isArray(v) ? v.join(',') : String(v));
     }
   }
   window.history.replaceState(window.history.state, '', url.pathname + url.search);
@@ -64,13 +73,13 @@ export default function ReportsView({
     return project ? [project.id] : projects.map((p) => p.id);
   });
   const [searchText, setSearchText] = useState(() => getUrlParam('report_q', ''));
-  const [assigneeFilter, setAssigneeFilter] = useState(() => getUrlParam('assignee', 'ALL'));
-  const [reporterFilter, setReporterFilter] = useState(() => getUrlParam('reporter', 'ALL'));
-  const [statusFilter, setStatusFilter] = useState(() => getUrlParam('status', 'ALL'));
-  const [priorityFilter, setPriorityFilter] = useState(() => getUrlParam('priority', 'ALL'));
-  const [typeFilter, setTypeFilter] = useState(() => getUrlParam('type', 'ALL'));
-  const [labelFilter, setLabelFilter] = useState(() => getUrlParam('label', 'ALL'));
-  const [deadlineFilter, setDeadlineFilter] = useState(() => getUrlParam('deadline', 'ALL'));
+  const [assigneeFilter, setAssigneeFilter] = useState(() => getUrlArrayParam('assignee'));
+  const [reporterFilter, setReporterFilter] = useState(() => getUrlArrayParam('reporter'));
+  const [statusFilter, setStatusFilter] = useState(() => getUrlArrayParam('status'));
+  const [priorityFilter, setPriorityFilter] = useState(() => getUrlArrayParam('priority'));
+  const [typeFilter, setTypeFilter] = useState(() => getUrlArrayParam('type'));
+  const [labelFilter, setLabelFilter] = useState(() => getUrlArrayParam('label'));
+  const [deadlineFilter, setDeadlineFilter] = useState(() => getUrlArrayParam('deadline'));
   const [dateField, setDateField] = useState(() => getUrlParam('dateField', 'due_date'));
   const [dateFrom, setDateFrom] = useState(() => getUrlParam('from', ''));
   const [dateTo, setDateTo] = useState(() => getUrlParam('to', ''));
@@ -79,10 +88,29 @@ export default function ReportsView({
   const [showCustomize, setShowCustomize] = useState(true);
   const [groupBy, setGroupBy] = useState(() => getUrlParam('groupBy', 'status'));
   const [metric, setMetric] = useState(() => getUrlParam('metric', 'count'));
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [tablePage, setTablePage] = useState(1);
+
+  const activeFilterCount =
+    (searchText ? 1 : 0) +
+    (assigneeFilter.length > 0 ? 1 : 0) +
+    (reporterFilter.length > 0 ? 1 : 0) +
+    (statusFilter.length > 0 ? 1 : 0) +
+    (priorityFilter.length > 0 ? 1 : 0) +
+    (typeFilter.length > 0 ? 1 : 0) +
+    (labelFilter.length > 0 ? 1 : 0) +
+    (deadlineFilter.length > 0 ? 1 : 0) +
+    (dateFrom ? 1 : 0) +
+    (dateTo ? 1 : 0);
 
   const updateFilter = (setter, paramKey, val, defaultVal = 'ALL') => {
     setter(val);
     setUrlParams({ [paramKey]: val === defaultVal ? '' : val });
+  };
+  const updateMultiFilter = (setter, paramKey, arr) => {
+    const clean = Array.isArray(arr) ? arr : [];
+    setter(clean);
+    setUrlParams({ [paramKey]: clean.length ? clean.join(',') : '' });
   };
   const [widgets, setWidgets] = useState({
     kpis: true,
@@ -134,13 +162,13 @@ export default function ReportsView({
 
   const resetFilters = () => {
     setSearchText('');
-    setAssigneeFilter('ALL');
-    setReporterFilter('ALL');
-    setStatusFilter('ALL');
-    setPriorityFilter('ALL');
-    setTypeFilter('ALL');
-    setLabelFilter('ALL');
-    setDeadlineFilter('ALL');
+    setAssigneeFilter([]);
+    setReporterFilter([]);
+    setStatusFilter([]);
+    setPriorityFilter([]);
+    setTypeFilter([]);
+    setLabelFilter([]);
+    setDeadlineFilter([]);
     setDateFrom('');
     setDateTo('');
     setUrlParams({
@@ -161,42 +189,42 @@ export default function ReportsView({
     return allIssues.filter((iss) => {
       if (!selectedProjectIds.includes(iss.project_id)) return false;
 
-      if (searchText.trim()) {
-        const q = searchText.toLowerCase();
-        if (
-          !iss.title.toLowerCase().includes(q) &&
-          !iss.issue_key.toLowerCase().includes(q) &&
-          !(iss.description || '').toLowerCase().includes(q)
-        ) {
+      if (searchText.trim() && !matchesIssueSearch(iss, searchText, userMap)) {
+        return false;
+      }
+
+      if (assigneeFilter.length > 0) {
+        const matchAssignee = assigneeFilter.some((f) => {
+          if (f === 'ME') return currentUser && iss.assignee_id === currentUser.id;
+          if (f === 'UNASSIGNED') return iss.assignee_id === null;
+          return iss.assignee_id === f;
+        });
+        if (!matchAssignee) return false;
+      }
+
+      if (reporterFilter.length > 0 && !reporterFilter.includes(iss.reporter_id)) return false;
+      if (statusFilter.length > 0 && !statusFilter.includes(iss.status)) return false;
+      if (priorityFilter.length > 0 && !priorityFilter.includes(iss.priority)) return false;
+      if (typeFilter.length > 0 && !typeFilter.includes(iss.type)) return false;
+
+      if (labelFilter.length > 0) {
+        const issLabels = iss.labels || [];
+        const matchLabel = labelFilter.some((lf) =>
+          lf === 'UNLABELED' ? issLabels.length === 0 : issLabels.includes(lf)
+        );
+        if (!matchLabel) return false;
+      }
+
+      if (deadlineFilter.length > 0) {
+        const dueState = getDueDateState(iss.due_date, iss.status);
+        const matchDue = deadlineFilter.some((df) => {
+          if (df === 'OVERDUE') return dueState?.variant === 'overdue';
+          if (df === 'SOON') return dueState?.variant === 'soon';
+          if (df === 'NONE') return !iss.due_date;
           return false;
-        }
+        });
+        if (!matchDue) return false;
       }
-
-      if (assigneeFilter === 'ME' && currentUser && iss.assignee_id !== currentUser.id) return false;
-      if (assigneeFilter === 'UNASSIGNED' && iss.assignee_id !== null) return false;
-      if (
-        assigneeFilter !== 'ALL' &&
-        assigneeFilter !== 'ME' &&
-        assigneeFilter !== 'UNASSIGNED' &&
-        iss.assignee_id !== assigneeFilter
-      ) {
-        return false;
-      }
-
-      if (reporterFilter !== 'ALL' && iss.reporter_id !== reporterFilter) return false;
-      if (statusFilter !== 'ALL' && iss.status !== statusFilter) return false;
-      if (priorityFilter !== 'ALL' && iss.priority !== priorityFilter) return false;
-      if (typeFilter !== 'ALL' && iss.type !== typeFilter) return false;
-
-      if (labelFilter === 'UNLABELED' && (iss.labels || []).length > 0) return false;
-      if (labelFilter !== 'ALL' && labelFilter !== 'UNLABELED' && !(iss.labels || []).includes(labelFilter)) {
-        return false;
-      }
-
-      const dueState = getDueDateState(iss.due_date, iss.status);
-      if (deadlineFilter === 'OVERDUE' && dueState?.variant !== 'overdue') return false;
-      if (deadlineFilter === 'SOON' && dueState?.variant !== 'soon') return false;
-      if (deadlineFilter === 'NONE' && iss.due_date) return false;
 
       const rawDate = dateField === 'created_at' ? (iss.created_at || '').slice(0, 10) : iss.due_date || '';
       if (dateFrom && (!rawDate || rawDate < dateFrom)) return false;
@@ -431,7 +459,7 @@ export default function ReportsView({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `tasktracker-report-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `hnw-task-tracker-report-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -469,6 +497,7 @@ export default function ReportsView({
         </div>
 
         <div className="flex items-center gap-2">
+          <FilterButton activeCount={activeFilterCount} onClick={() => setFiltersOpen(true)} />
           <button
             onClick={resetFilters}
             className="px-3 py-1.5 rounded-[4px] text-[13px] font-medium bg-white text-[#42526E] border border-[#DFE1E6] hover:bg-[#F4F5F7] flex items-center gap-1.5 cursor-pointer"
@@ -509,7 +538,7 @@ export default function ReportsView({
                   type="text"
                   value={searchText}
                   onChange={(e) => updateFilter(setSearchText, 'report_q', e.target.value, '')}
-                  placeholder="Key, summary, description..."
+                  placeholder="Key, task, user, description..."
                   className="w-full h-8 pl-8 pr-2.5 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px]"
                 />
               </div>
@@ -582,127 +611,134 @@ export default function ReportsView({
 
             <div>
               <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1">Assignee</label>
-              <select
+              <JiraSelect
+                multiple
                 value={assigneeFilter}
-                onChange={(e) => updateFilter(setAssigneeFilter, 'assignee', e.target.value)}
-                className="w-full h-8 px-2 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px]"
-              >
-                <option value="ALL">All Users</option>
-                <option value="ME">Assigned to Me</option>
-                <option value="UNASSIGNED">Unassigned</option>
-                {users.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => updateMultiFilter(setAssigneeFilter, 'assignee', val)}
+                searchable
+                placeholder="All Users"
+                className="w-full h-8 px-2.5 text-[12.5px] bg-white"
+                menuWidth={220}
+                options={[
+                  { value: 'ME', label: 'Assigned to Me' },
+                  { value: 'UNASSIGNED', label: 'Unassigned' },
+                  ...users.map((u) => ({ value: u.id, label: u.name })),
+                ]}
+              />
             </div>
 
             <div>
               <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1">Reporter</label>
-              <select
+              <JiraSelect
+                multiple
                 value={reporterFilter}
-                onChange={(e) => updateFilter(setReporterFilter, 'reporter', e.target.value)}
-                className="w-full h-8 px-2 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px]"
-              >
-                <option value="ALL">All Reporters</option>
-                {users.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => updateMultiFilter(setReporterFilter, 'reporter', val)}
+                searchable
+                placeholder="All Reporters"
+                className="w-full h-8 px-2.5 text-[12.5px] bg-white"
+                menuWidth={220}
+                options={users.map((u) => ({ value: u.id, label: u.name }))}
+              />
             </div>
 
             <div>
               <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1">Status</label>
-              <select
+              <JiraSelect
+                multiple
                 value={statusFilter}
-                onChange={(e) => updateFilter(setStatusFilter, 'status', e.target.value)}
-                className="w-full h-8 px-2 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px]"
-              >
-                <option value="ALL">All Statuses</option>
-                {STATUSES.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => updateMultiFilter(setStatusFilter, 'status', val)}
+                placeholder="All Statuses"
+                className="w-full h-8 px-2.5 text-[12.5px] bg-white"
+                menuWidth={190}
+                options={STATUSES.map((s) => ({ value: s.id, label: s.label }))}
+              />
             </div>
 
             <div>
               <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1">Priority</label>
-              <select
+              <JiraSelect
+                multiple
                 value={priorityFilter}
-                onChange={(e) => updateFilter(setPriorityFilter, 'priority', e.target.value)}
-                className="w-full h-8 px-2 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px]"
-              >
-                <option value="ALL">All Priorities</option>
-                {PRIORITIES.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => updateMultiFilter(setPriorityFilter, 'priority', val)}
+                placeholder="All Priorities"
+                className="w-full h-8 px-2.5 text-[12.5px] bg-white"
+                menuWidth={180}
+                options={PRIORITIES.map((p) => ({
+                  value: p.id,
+                  label: p.label,
+                  render: () => (
+                    <span className="flex items-center gap-1.5">
+                      <PriorityIcon priority={p.id} size={14} />
+                      <span>{p.label}</span>
+                    </span>
+                  ),
+                }))}
+              />
             </div>
 
             <div>
               <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1">Issue Type</label>
-              <select
+              <JiraSelect
+                multiple
                 value={typeFilter}
-                onChange={(e) => updateFilter(setTypeFilter, 'type', e.target.value)}
-                className="w-full h-8 px-2 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px]"
-              >
-                <option value="ALL">All Types</option>
-                {ISSUE_TYPES.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.label}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => updateMultiFilter(setTypeFilter, 'type', val)}
+                placeholder="All Types"
+                className="w-full h-8 px-2.5 text-[12.5px] bg-white"
+                menuWidth={180}
+                options={ISSUE_TYPES.map((t) => ({ value: t.id, label: t.label }))}
+              />
             </div>
 
             <div>
               <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1">Label</label>
-              <select
+              <JiraSelect
+                multiple
                 value={labelFilter}
-                onChange={(e) => updateFilter(setLabelFilter, 'label', e.target.value)}
-                className="w-full h-8 px-2 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px]"
-              >
-                <option value="ALL">All Labels</option>
-                <option value="UNLABELED">Unlabeled</option>
-                {activeLabels.map((l) => (
-                  <option key={l.id} value={l.name}>
-                    {l.name}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => updateMultiFilter(setLabelFilter, 'label', val)}
+                searchable
+                placeholder="All Labels"
+                className="w-full h-8 px-2.5 text-[12.5px] bg-white"
+                menuWidth={210}
+                options={[
+                  { value: 'UNLABELED', label: 'Unlabeled' },
+                  ...activeLabels.map((l) => ({
+                    value: l.name,
+                    label: l.name,
+                    render: () => <LabelChip name={l.name} color={l.color} />,
+                  })),
+                ]}
+              />
             </div>
 
             <div>
               <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1">Deadline State</label>
-              <select
+              <JiraSelect
+                multiple
                 value={deadlineFilter}
-                onChange={(e) => updateFilter(setDeadlineFilter, 'deadline', e.target.value)}
-                className="w-full h-8 px-2 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px]"
-              >
-                <option value="ALL">All</option>
-                <option value="OVERDUE">Overdue Only</option>
-                <option value="SOON">Due Today / 48h</option>
-                <option value="NONE">No Deadline</option>
-              </select>
+                onChange={(val) => updateMultiFilter(setDeadlineFilter, 'deadline', val)}
+                placeholder="All"
+                className="w-full h-8 px-2.5 text-[12.5px] bg-white"
+                menuWidth={190}
+                options={[
+                  { value: 'OVERDUE', label: 'Overdue Only' },
+                  { value: 'SOON', label: 'Due Today / 48h' },
+                  { value: 'NONE', label: 'No Deadline' },
+                ]}
+              />
             </div>
 
             <div>
               <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1">Date Field</label>
-              <select
+              <JiraSelect
                 value={dateField}
-                onChange={(e) => updateFilter(setDateField, 'dateField', e.target.value, 'due_date')}
-                className="w-full h-8 px-2 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px]"
-              >
-                <option value="due_date">Due Date</option>
-                <option value="created_at">Creation Date</option>
-              </select>
+                onChange={(val) => updateFilter(setDateField, 'dateField', val, 'due_date')}
+                className="w-full h-8 px-2.5 text-[12.5px] bg-white"
+                menuWidth={160}
+                options={[
+                  { value: 'due_date', label: 'Due Date' },
+                  { value: 'created_at', label: 'Creation Date' },
+                ]}
+              />
             </div>
 
             <div className="grid grid-cols-2 gap-1.5 col-span-2 sm:col-span-2 lg:col-span-1">
@@ -731,43 +767,46 @@ export default function ReportsView({
             <div className="flex flex-wrap items-center gap-3">
               <div className="flex items-center gap-2">
                 <span className="text-[12px] font-semibold text-[#42526E]">Group by:</span>
-                <select
+                <JiraSelect
                   value={groupBy}
-                  onChange={(e) => updateFilter(setGroupBy, 'groupBy', e.target.value, 'status')}
-                  className="h-8 px-2.5 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px]"
-                >
-                  <option value="status">Status</option>
-                  <option value="assignee">Assignee</option>
-                  <option value="reporter">Reporter</option>
-                  <option value="priority">Priority</option>
-                  <option value="type">Issue Type</option>
-                  <option value="label">Label</option>
-                  <option value="sprint">Sprint</option>
-                  <option value="project">Project</option>
-                  <option value="created_month">Creation Month</option>
-                  {activeFields.map((f) => (
-                    <option key={f.id} value={`field:${f.id}`}>
-                      {f.name} (Custom)
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => updateFilter(setGroupBy, 'groupBy', val, 'status')}
+                  className="h-8 px-2.5 text-[12.5px] bg-white w-44"
+                  menuWidth={200}
+                  options={[
+                    { value: 'status', label: 'Status' },
+                    { value: 'assignee', label: 'Assignee' },
+                    { value: 'reporter', label: 'Reporter' },
+                    { value: 'priority', label: 'Priority' },
+                    { value: 'type', label: 'Issue Type' },
+                    { value: 'label', label: 'Label' },
+                    { value: 'sprint', label: 'Sprint' },
+                    { value: 'project', label: 'Project' },
+                    { value: 'created_month', label: 'Creation Month' },
+                    ...activeFields.map((f) => ({
+                      value: `field:${f.id}`,
+                      label: `${f.name} (Custom)`,
+                    })),
+                  ]}
+                />
               </div>
 
               <div className="flex items-center gap-2">
                 <span className="text-[12px] font-semibold text-[#42526E]">Metric:</span>
-                <select
+                <JiraSelect
                   value={metric}
-                  onChange={(e) => updateFilter(setMetric, 'metric', e.target.value, 'count')}
-                  className="h-8 px-2.5 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px]"
-                >
-                  <option value="count">Issue Count</option>
-                  <option value="done">Completed Count</option>
-                  <option value="completionPct">Completion %</option>
-                  <option value="overdue">Overdue Count</option>
-                  <option value="workingHours">Working Hours</option>
-                  <option value="points">Story Points</option>
-                  <option value="time">Time Logged</option>
-                </select>
+                  onChange={(val) => updateFilter(setMetric, 'metric', val, 'count')}
+                  className="h-8 px-2.5 text-[12.5px] bg-white w-40"
+                  menuWidth={180}
+                  options={[
+                    { value: 'count', label: 'Issue Count' },
+                    { value: 'done', label: 'Completed Count' },
+                    { value: 'completionPct', label: 'Completion %' },
+                    { value: 'overdue', label: 'Overdue Count' },
+                    { value: 'workingHours', label: 'Working Hours' },
+                    { value: 'points', label: 'Story Points' },
+                    { value: 'time', label: 'Time Logged' },
+                  ]}
+                />
               </div>
             </div>
 
@@ -831,13 +870,13 @@ export default function ReportsView({
 
           <div className="bg-white border border-[#DFE1E6] rounded-[6px] p-4">
             <div className="flex items-center justify-between text-[#5E6C84] text-[12px] font-semibold">
-              <span>Working / Logged</span>
+              <span>Logged Working Hours</span>
               <Clock size={16} className="text-[#6554C0]" />
             </div>
             <div className="text-[24px] font-bold text-[#172B4D] mt-1">
-              {kpis.totalWorkingHours}h <span className="text-[14px] font-medium text-[#5E6C84]">/ {formatMinutes(kpis.totalMins)}</span>
+              {formatMinutes(kpis.totalMins)}
             </div>
-            <div className="text-[12px] text-[#6B778C]">Estimated vs logged</div>
+            <div className="text-[12px] text-[#6B778C]">Total logged time</div>
           </div>
         </div>
       )}
@@ -991,7 +1030,17 @@ export default function ReportsView({
 
       {/* Detailed Table */}
       {widgets.table && (
-        <div className="bg-white border border-[#DFE1E6] rounded-[6px] overflow-x-auto">
+        <div className="bg-white border border-[#DFE1E6] rounded-[6px] overflow-hidden">
+          <div className="px-4 py-3 border-b border-[#DFE1E6] bg-[#FAFBFC] flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h3 className="text-[13.5px] font-semibold text-[#172B4D]">Detailed Issues</h3>
+              <span className="text-[11.5px] font-medium text-[#5E6C84] bg-[#EBECF0] px-2 py-0.5 rounded-full">
+                {filteredIssues.length}
+              </span>
+            </div>
+            <FilterButton activeCount={activeFilterCount} onClick={() => setFiltersOpen(true)} />
+          </div>
+          <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse min-w-[920px]">
             <thead>
               <tr className="bg-[#FAFBFC] border-b border-[#DFE1E6] text-[11.5px] font-bold uppercase tracking-wider text-[#5E6C84]">
@@ -1020,7 +1069,12 @@ export default function ReportsView({
                   </td>
                 </tr>
               ) : (
-                filteredIssues.map((iss) => {
+                filteredIssues
+                  .slice(
+                    (Math.min(tablePage, Math.max(1, Math.ceil(filteredIssues.length / 50))) - 1) * 50,
+                    Math.min(tablePage, Math.max(1, Math.ceil(filteredIssues.length / 50))) * 50
+                  )
+                  .map((iss) => {
                   const st = STATUS_MAP[iss.status] || STATUS_MAP.TODO;
                   const due = getDueDateState(iss.due_date, iss.status);
                   const assignee = iss.assignee_id ? userMap[iss.assignee_id] : null;
@@ -1097,8 +1151,253 @@ export default function ReportsView({
               )}
             </tbody>
           </table>
+          </div>
+          {filteredIssues.length > 50 && (() => {
+            const totalPages = Math.max(1, Math.ceil(filteredIssues.length / 50));
+            const curPage = Math.min(tablePage, totalPages);
+            return (
+              <div className="px-4 py-2.5 border-t border-[#DFE1E6] bg-[#FAFBFC] flex items-center justify-between text-[12.5px] text-[#5E6C84]">
+                <span>
+                  Showing {(curPage - 1) * 50 + 1}–{Math.min(curPage * 50, filteredIssues.length)} of{' '}
+                  {filteredIssues.length} issues
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={curPage <= 1}
+                    onClick={() => setTablePage((p) => Math.max(1, p - 1))}
+                    className="px-2.5 py-1 rounded border border-[#DFE1E6] bg-white hover:bg-[#F4F5F7] disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    Prev
+                  </button>
+                  <span className="px-2 font-medium text-[#172B4D]">
+                    Page {curPage} / {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={curPage >= totalPages}
+                    onClick={() => setTablePage((p) => Math.min(totalPages, p + 1))}
+                    className="px-2.5 py-1 rounded border border-[#DFE1E6] bg-white hover:bg-[#F4F5F7] disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
+
+      <TableFilterDrawer
+        open={filtersOpen}
+        onClose={() => setFiltersOpen(false)}
+        title="Report & Table Filters"
+        activeCount={activeFilterCount}
+        onReset={resetFilters}
+      >
+        <div>
+          <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1.5">
+            Search (Key / Summary / Description)
+          </label>
+          <div className="relative">
+            <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#6B778C]" />
+            <input
+              type="text"
+              value={searchText}
+              onChange={(e) => updateFilter(setSearchText, 'report_q', e.target.value, '')}
+              placeholder="Key, summary, description..."
+              className="w-full h-8 pl-8 pr-2.5 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px] focus:outline-none focus:border-[#0052CC]"
+            />
+          </div>
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between mb-1.5">
+            <label className="block text-[11px] font-bold uppercase text-[#5E6C84]">Scope (Projects)</label>
+            <div className="flex items-center gap-2 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => updateSelectedProjects(projects.map((p) => p.id))}
+                className="text-[#0052CC] hover:underline cursor-pointer"
+              >
+                All
+              </button>
+              {project && (
+                <button
+                  type="button"
+                  onClick={() => updateSelectedProjects([project.id])}
+                  className="text-[#5E6C84] hover:text-[#172B4D] cursor-pointer"
+                >
+                  Current
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="border border-[#DFE1E6] rounded-[4px] bg-white max-h-36 overflow-y-auto divide-y divide-[#EBECF0]">
+            {projects.map((p) => {
+              const checked = selectedProjectIds.includes(p.id);
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => toggleProjectScope(p.id)}
+                  className="w-full px-2.5 py-1.5 text-left hover:bg-[#F4F5F7] flex items-center justify-between gap-2 text-[12.5px] cursor-pointer"
+                >
+                  <span className="truncate text-[#172B4D]">
+                    {p.name} <span className="text-[#6B778C]">({p.key})</span>
+                  </span>
+                  {checked && <Check size={13} className="text-[#0052CC] shrink-0" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1.5">Status</label>
+          <JiraSelect
+            multiple
+            value={statusFilter}
+            onChange={(val) => updateMultiFilter(setStatusFilter, 'status', val)}
+            placeholder="All Statuses"
+            className="w-full h-8 px-2.5 text-[12.5px] bg-white"
+            menuWidth={260}
+            options={STATUSES.map((s) => ({ value: s.id, label: s.label }))}
+          />
+        </div>
+
+        <div>
+          <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1.5">Assignee</label>
+          <JiraSelect
+            multiple
+            searchable
+            value={assigneeFilter}
+            onChange={(val) => updateMultiFilter(setAssigneeFilter, 'assignee', val)}
+            placeholder="All Assignees"
+            className="w-full h-8 px-2.5 text-[12.5px] bg-white"
+            menuWidth={260}
+            options={[
+              { value: 'ME', label: 'Assigned to me' },
+              { value: 'UNASSIGNED', label: 'Unassigned' },
+              ...users.map((u) => ({ value: u.id, label: u.name })),
+            ]}
+          />
+        </div>
+
+        <div>
+          <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1.5">Reporter</label>
+          <JiraSelect
+            multiple
+            searchable
+            value={reporterFilter}
+            onChange={(val) => updateMultiFilter(setReporterFilter, 'reporter', val)}
+            placeholder="All Reporters"
+            className="w-full h-8 px-2.5 text-[12.5px] bg-white"
+            menuWidth={260}
+            options={users.map((u) => ({ value: u.id, label: u.name }))}
+          />
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <div>
+            <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1.5">Priority</label>
+            <JiraSelect
+              multiple
+              value={priorityFilter}
+              onChange={(val) => updateMultiFilter(setPriorityFilter, 'priority', val)}
+              placeholder="All Priorities"
+              className="w-full h-8 px-2.5 text-[12.5px] bg-white"
+              menuWidth={180}
+              options={PRIORITIES.map((p) => ({ value: p.id, label: p.label }))}
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1.5">Type</label>
+            <JiraSelect
+              multiple
+              value={typeFilter}
+              onChange={(val) => updateMultiFilter(setTypeFilter, 'type', val)}
+              placeholder="All Types"
+              className="w-full h-8 px-2.5 text-[12.5px] bg-white"
+              menuWidth={180}
+              options={ISSUE_TYPES.map((t) => ({ value: t.id, label: t.label }))}
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <div>
+            <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1.5">Label</label>
+            <JiraSelect
+              multiple
+              searchable
+              value={labelFilter}
+              onChange={(val) => updateMultiFilter(setLabelFilter, 'label', val)}
+              placeholder="All Labels"
+              className="w-full h-8 px-2.5 text-[12.5px] bg-white"
+              menuWidth={200}
+              options={[
+                { value: 'UNLABELED', label: 'Unlabeled' },
+                ...activeLabels.map((l) => ({ value: l.name, label: l.name })),
+              ]}
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1.5">Deadline</label>
+            <JiraSelect
+              multiple
+              value={deadlineFilter}
+              onChange={(val) => updateMultiFilter(setDeadlineFilter, 'deadline', val)}
+              placeholder="Any Deadline"
+              className="w-full h-8 px-2.5 text-[12.5px] bg-white"
+              menuWidth={180}
+              options={[
+                { value: 'OVERDUE', label: 'Overdue' },
+                { value: 'SOON', label: 'Due Soon' },
+                { value: 'NONE', label: 'No Deadline' },
+              ]}
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1.5">Date Range Field</label>
+          <JiraSelect
+            value={dateField}
+            onChange={(val) => updateFilter(setDateField, 'dateField', val, 'due_date')}
+            className="w-full h-8 px-2.5 text-[12.5px] bg-white"
+            menuWidth={260}
+            options={[
+              { value: 'due_date', label: 'Deadline (Due Date)' },
+              { value: 'created_at', label: 'Created Date' },
+            ]}
+          />
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <div>
+            <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1.5">From</label>
+            <input
+              type="date"
+              value={dateFrom}
+              onChange={(e) => updateFilter(setDateFrom, 'from', e.target.value, '')}
+              className="w-full h-8 px-2 text-[12px] bg-white border border-[#DFE1E6] rounded-[4px]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1.5">To</label>
+            <input
+              type="date"
+              value={dateTo}
+              onChange={(e) => updateFilter(setDateTo, 'to', e.target.value, '')}
+              className="w-full h-8 px-2 text-[12px] bg-white border border-[#DFE1E6] rounded-[4px]"
+            />
+          </div>
+        </div>
+      </TableFilterDrawer>
     </div>
   );
 }

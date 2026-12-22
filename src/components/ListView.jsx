@@ -1,7 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowUpDown, Search, Plus } from 'lucide-react';
-import { PRIORITIES, STATUSES, STATUS_MAP, formatDateTime, formatMinutes, getDueDateState } from '../constants/jira';
+import { ISSUE_TYPES, PRIORITIES, STATUSES, STATUS_MAP, formatDateTime, formatMinutes, getDueDateState, matchesIssueSearch } from '../constants/jira';
 import { IssueTypeIcon, PriorityIcon, UserAvatar } from './Icons';
+import StatusDropdown from './StatusDropdown';
+import JiraSelect from './JiraSelect';
+import TableFilterDrawer, { FilterButton } from './TableFilterDrawer';
 
 export default function ListView({
   project,
@@ -22,14 +25,24 @@ export default function ListView({
     else url.searchParams.delete('list_q');
     window.history.replaceState(window.history.state, '', url.pathname + url.search);
   };
-  const [statusFilter, setStatusFilter] = useState(
-    () => new URLSearchParams(window.location.search).get('list_status') || 'ALL'
-  );
+  const [statusFilter, setStatusFilter] = useState(() => {
+    const raw = new URLSearchParams(window.location.search).get('list_status');
+    return raw && raw !== 'ALL' ? raw.split(',').filter(Boolean) : [];
+  });
+  const [typeFilter, setTypeFilter] = useState([]);
+  const [assigneeFilter, setAssigneeFilter] = useState([]);
+  const [priorityFilter, setPriorityFilter] = useState([]);
+  const [dueFrom, setDueFrom] = useState('');
+  const [dueTo, setDueTo] = useState('');
+  const [createdFrom, setCreatedFrom] = useState('');
+  const [createdTo, setCreatedTo] = useState('');
+  const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
 
   const handleStatusFilterChange = (val) => {
-    setStatusFilter(val);
+    const arr = Array.isArray(val) ? val : [];
+    setStatusFilter(arr);
     const url = new URL(window.location.href);
-    if (val && val !== 'ALL') url.searchParams.set('list_status', val);
+    if (arr.length > 0) url.searchParams.set('list_status', arr.join(','));
     else url.searchParams.delete('list_status');
     window.history.replaceState(window.history.state, '', url.pathname + url.search);
   };
@@ -38,14 +51,48 @@ export default function ListView({
 
   const userMap = useMemo(() => Object.fromEntries(users.map((u) => [u.id, u])), [users]);
 
+  const activeFilterCount = [
+    search.trim() !== '',
+    statusFilter.length > 0,
+    typeFilter.length > 0,
+    assigneeFilter.length > 0,
+    priorityFilter.length > 0,
+    dueFrom !== '',
+    dueTo !== '',
+    createdFrom !== '',
+    createdTo !== '',
+  ].filter(Boolean).length;
+
+  const resetAllFilters = () => {
+    handleSearchChange('');
+    handleStatusFilterChange([]);
+    setTypeFilter([]);
+    setAssigneeFilter([]);
+    setPriorityFilter([]);
+    setDueFrom('');
+    setDueTo('');
+    setCreatedFrom('');
+    setCreatedTo('');
+  };
+
   const filtered = useMemo(() => {
     const list = issues.filter((iss) => {
-      if (statusFilter !== 'ALL' && iss.status !== statusFilter) return false;
-      if (search.trim()) {
-        const q = search.toLowerCase();
-        if (!iss.title.toLowerCase().includes(q) && !iss.issue_key.toLowerCase().includes(q)) {
-          return false;
-        }
+      if (statusFilter.length > 0 && !statusFilter.includes(iss.status)) return false;
+      if (typeFilter.length > 0 && !typeFilter.includes(iss.type)) return false;
+      if (assigneeFilter.length > 0) {
+        const matchA = assigneeFilter.some((a) =>
+          a === 'UNASSIGNED' ? iss.assignee_id === null : iss.assignee_id === a
+        );
+        if (!matchA) return false;
+      }
+      if (priorityFilter.length > 0 && !priorityFilter.includes(iss.priority)) return false;
+      if (dueFrom && (!iss.due_date || iss.due_date < dueFrom)) return false;
+      if (dueTo && (!iss.due_date || iss.due_date > dueTo)) return false;
+      const cDate = (iss.created_at || '').slice(0, 10);
+      if (createdFrom && (!cDate || cDate < createdFrom)) return false;
+      if (createdTo && (!cDate || cDate > createdTo)) return false;
+      if (search.trim() && !matchesIssueSearch(iss, search, userMap)) {
+        return false;
       }
       return true;
     });
@@ -57,7 +104,7 @@ export default function ListView({
       return sortDir === 'asc' ? cmp : -cmp;
     });
     return list;
-  }, [issues, statusFilter, search, sortBy, sortDir]);
+  }, [issues, statusFilter, typeFilter, assigneeFilter, priorityFilter, dueFrom, dueTo, createdFrom, createdTo, search, sortBy, sortDir]);
 
   const toggleSort = (col) => {
     if (sortBy === col) {
@@ -92,26 +139,131 @@ export default function ListView({
             type="text"
             value={search}
             onChange={(e) => handleSearchChange(e.target.value)}
-            placeholder="Filter by key or summary..."
+            placeholder="Search task, user, description..."
             className="w-full h-8 pl-8 pr-2.5 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px] focus:bg-white focus:border-[#4C9AFF] focus:outline-none"
           />
         </div>
-        <select
+        <JiraSelect
+          multiple
           value={statusFilter}
-          onChange={(e) => handleStatusFilterChange(e.target.value)}
-          className="h-8 px-2.5 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px]"
-        >
-          <option value="ALL">All statuses</option>
-          {STATUSES.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.label}
-            </option>
-          ))}
-        </select>
+          onChange={handleStatusFilterChange}
+          placeholder="All statuses"
+          className="h-8 px-2.5 text-[13px] bg-[#FAFBFC] w-44"
+          menuWidth={190}
+          options={STATUSES.map((s) => ({ value: s.id, label: s.label }))}
+        />
+        <FilterButton activeCount={activeFilterCount} onClick={() => setFilterDrawerOpen(true)} />
         <span className="text-[12px] text-[#6B778C] ml-auto">
           Showing {filtered.length} of {issues.length} issues
         </span>
       </div>
+
+      <TableFilterDrawer
+        open={filterDrawerOpen}
+        onClose={() => setFilterDrawerOpen(false)}
+        title="List Table Filters"
+        activeCount={activeFilterCount}
+        onReset={resetAllFilters}
+      >
+        <div>
+          <label className="block text-[11.5px] font-bold uppercase text-[#5E6C84] mb-1">Key / Summary</label>
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => handleSearchChange(e.target.value)}
+            placeholder="Search key or summary..."
+            className="w-full h-8 px-2.5 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[4px]"
+          />
+        </div>
+        <div>
+          <label className="block text-[11.5px] font-bold uppercase text-[#5E6C84] mb-1">Type</label>
+          <JiraSelect
+            multiple
+            value={typeFilter}
+            onChange={setTypeFilter}
+            placeholder="All Types"
+            className="w-full h-8 px-2.5 text-[12.5px]"
+            options={ISSUE_TYPES.map((t) => ({ value: t.id, label: t.label }))}
+          />
+        </div>
+        <div>
+          <label className="block text-[11.5px] font-bold uppercase text-[#5E6C84] mb-1">Status</label>
+          <JiraSelect
+            multiple
+            value={statusFilter}
+            onChange={handleStatusFilterChange}
+            placeholder="All Statuses"
+            className="w-full h-8 px-2.5 text-[12.5px]"
+            options={STATUSES.map((s) => ({ value: s.id, label: s.label }))}
+          />
+        </div>
+        <div>
+          <label className="block text-[11.5px] font-bold uppercase text-[#5E6C84] mb-1">Assignee</label>
+          <JiraSelect
+            multiple
+            value={assigneeFilter}
+            onChange={setAssigneeFilter}
+            searchable
+            placeholder="All Assignees"
+            className="w-full h-8 px-2.5 text-[12.5px]"
+            options={[
+              { value: 'UNASSIGNED', label: 'Unassigned' },
+              ...users.map((u) => ({ value: u.id, label: u.name })),
+            ]}
+          />
+        </div>
+        <div>
+          <label className="block text-[11.5px] font-bold uppercase text-[#5E6C84] mb-1">Priority</label>
+          <JiraSelect
+            multiple
+            value={priorityFilter}
+            onChange={setPriorityFilter}
+            placeholder="All Priorities"
+            className="w-full h-8 px-2.5 text-[12.5px]"
+            options={PRIORITIES.map((p) => ({ value: p.id, label: p.label }))}
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1">Deadline From</label>
+            <input
+              type="date"
+              value={dueFrom}
+              onChange={(e) => setDueFrom(e.target.value)}
+              className="w-full h-8 px-2 text-[12px] border border-[#DFE1E6] rounded-[4px]"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1">Deadline To</label>
+            <input
+              type="date"
+              value={dueTo}
+              onChange={(e) => setDueTo(e.target.value)}
+              className="w-full h-8 px-2 text-[12px] border border-[#DFE1E6] rounded-[4px]"
+            />
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1">Created From</label>
+            <input
+              type="date"
+              value={createdFrom}
+              onChange={(e) => setCreatedFrom(e.target.value)}
+              className="w-full h-8 px-2 text-[12px] border border-[#DFE1E6] rounded-[4px]"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1">Created To</label>
+            <input
+              type="date"
+              value={createdTo}
+              onChange={(e) => setCreatedTo(e.target.value)}
+              className="w-full h-8 px-2 text-[12px] border border-[#DFE1E6] rounded-[4px]"
+            />
+          </div>
+        </div>
+      </TableFilterDrawer>
 
       {/* Table */}
       <div className="border border-[#DFE1E6] rounded-[4px] overflow-x-auto bg-white">
@@ -179,52 +331,59 @@ export default function ListView({
                       {iss.title}
                     </td>
                     <td className="py-2 px-3" onClick={(e) => e.stopPropagation()}>
-                      <select
+                      <StatusDropdown
                         value={iss.status}
-                        onChange={(e) => onUpdateIssue(iss.id, { status: e.target.value })}
-                        className={`text-[11px] font-bold px-2 py-1 rounded-[3px] cursor-pointer focus:outline-none ${st.bg} ${st.text}`}
-                      >
-                        {STATUSES.map((s) => (
-                          <option key={s.id} value={s.id} className="bg-white text-[#172B4D]">
-                            {s.label}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(nextStatus) => onUpdateIssue(iss.id, { status: nextStatus })}
+                      />
                     </td>
                     <td className="py-2 px-3" onClick={(e) => e.stopPropagation()}>
-                      <div className="flex items-center gap-2">
-                        <UserAvatar user={assignee} size={20} />
-                        <select
-                          value={iss.assignee_id || ''}
-                          onChange={(e) =>
-                            onUpdateIssue(iss.id, { assignee_id: e.target.value || null })
-                          }
-                          className="text-[12.5px] text-[#172B4D] bg-transparent hover:bg-[#EBECF0] rounded px-1 py-0.5 cursor-pointer focus:outline-none max-w-[130px] truncate"
-                        >
-                          <option value="">Unassigned</option>
-                          {users.map((u) => (
-                            <option key={u.id} value={u.id}>
-                              {u.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+                      <JiraSelect
+                        value={iss.assignee_id || ''}
+                        onChange={(val) => onUpdateIssue(iss.id, { assignee_id: val || null })}
+                        searchable
+                        menuWidth={230}
+                        className="h-7 px-1.5 text-[12.5px] border-transparent bg-transparent hover:bg-[#EBECF0] w-40"
+                        options={[
+                          {
+                            value: '',
+                            label: 'Unassigned',
+                            render: () => (
+                              <span className="flex items-center gap-2 text-[#6B778C]">
+                                <UserAvatar user={null} size={20} />
+                                <span>Unassigned</span>
+                              </span>
+                            ),
+                          },
+                          ...users.map((u) => ({
+                            value: u.id,
+                            label: u.name,
+                            render: () => (
+                              <span className="flex items-center gap-2 truncate">
+                                <UserAvatar user={u} size={20} />
+                                <span className="truncate">{u.name}</span>
+                              </span>
+                            ),
+                          })),
+                        ]}
+                      />
                     </td>
                     <td className="py-2 px-3" onClick={(e) => e.stopPropagation()}>
-                      <div className="flex items-center gap-1.5">
-                        <PriorityIcon priority={iss.priority} size={14} />
-                        <select
-                          value={iss.priority}
-                          onChange={(e) => onUpdateIssue(iss.id, { priority: e.target.value })}
-                          className="text-[12.5px] text-[#42526E] bg-transparent hover:bg-[#EBECF0] rounded px-1 py-0.5 cursor-pointer focus:outline-none"
-                        >
-                          {PRIORITIES.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+                      <JiraSelect
+                        value={iss.priority}
+                        onChange={(val) => onUpdateIssue(iss.id, { priority: val })}
+                        menuWidth={170}
+                        className="h-7 px-1.5 text-[12.5px] border-transparent bg-transparent hover:bg-[#EBECF0] w-28"
+                        options={PRIORITIES.map((p) => ({
+                          value: p.id,
+                          label: p.label,
+                          render: () => (
+                            <span className="flex items-center gap-1.5">
+                              <PriorityIcon priority={p.id} size={14} />
+                              <span>{p.label}</span>
+                            </span>
+                          ),
+                        }))}
+                      />
                     </td>
                     <td className="py-2 px-3">
                       {due ? (

@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { Calendar, Plus, CheckCircle2, GitBranch, MessageSquare, Clock, Search } from 'lucide-react';
-import { STATUSES, getDueDateState, formatShortDate, formatMinutes } from '../constants/jira';
+import { STATUSES, getDueDateState, formatShortDate, formatMinutes, matchesIssueSearch } from '../constants/jira';
 import { IssueTypeIcon, PriorityIcon, UserAvatar, LabelChip } from './Icons';
+import JiraSelect from './JiraSelect';
 
 export default function BoardView({
   project,
@@ -32,14 +33,15 @@ export default function BoardView({
   const [onlyMyIssues, setOnlyMyIssues] = useState(
     () => new URLSearchParams(window.location.search).get('board_mine') === '1'
   );
-  const [selectedPriority, setSelectedPriority] = useState(
-    () => new URLSearchParams(window.location.search).get('board_priority') || 'ALL'
-  );
+  const [selectedPriority, setSelectedPriority] = useState(() => {
+    const raw = new URLSearchParams(window.location.search).get('board_priority');
+    return raw && raw !== 'ALL' ? raw.split(',').filter(Boolean) : [];
+  });
 
   const syncBoardParam = (key, val) => {
     const url = new URL(window.location.href);
-    if (!val || val === 'ALL') url.searchParams.delete(key);
-    else url.searchParams.set(key, val);
+    if (!val || val === 'ALL' || (Array.isArray(val) && val.length === 0)) url.searchParams.delete(key);
+    else url.searchParams.set(key, Array.isArray(val) ? val.join(',') : val);
     window.history.replaceState(window.history.state, '', url.pathname + url.search);
   };
   const [draggedIssueId, setDraggedIssueId] = useState(null);
@@ -52,29 +54,25 @@ export default function BoardView({
     [sprints, project.id]
   );
 
+  const userMap = useMemo(() => Object.fromEntries(users.map((u) => [u.id, u])), [users]);
+
   const boardIssues = useMemo(() => {
     return issues.filter((iss) => {
-      if (iss.type === 'subtask') return false;
       if (project.type === 'scrum' && activeSprint) {
         if (iss.sprint_id !== activeSprint.id) return false;
       }
-      if (filterText.trim()) {
-        const q = filterText.toLowerCase();
-        if (!iss.title.toLowerCase().includes(q) && !iss.issue_key.toLowerCase().includes(q)) {
-          return false;
-        }
+      if (filterText.trim() && !matchesIssueSearch(iss, filterText, userMap)) {
+        return false;
       }
       if (onlyMyIssues && currentUser && iss.assignee_id !== currentUser.id) return false;
       if (selectedAssignee === 'UNASSIGNED' && iss.assignee_id !== null) return false;
       if (selectedAssignee !== 'ALL' && selectedAssignee !== 'UNASSIGNED' && iss.assignee_id !== selectedAssignee) {
         return false;
       }
-      if (selectedPriority !== 'ALL' && iss.priority !== selectedPriority) return false;
+      if (selectedPriority.length > 0 && !selectedPriority.includes(iss.priority)) return false;
       return true;
     });
-  }, [issues, project.type, activeSprint, filterText, onlyMyIssues, currentUser, selectedAssignee, selectedPriority]);
-
-  const userMap = useMemo(() => Object.fromEntries(users.map((u) => [u.id, u])), [users]);
+  }, [issues, project.type, activeSprint, filterText, onlyMyIssues, currentUser, selectedAssignee, selectedPriority, userMap]);
   const labelColorMap = useMemo(
     () =>
       Object.fromEntries(
@@ -149,7 +147,7 @@ export default function BoardView({
             type="text"
             value={filterText}
             onChange={(e) => handleFilterTextChange(e.target.value)}
-            placeholder="Search this board"
+            placeholder="Search task, user, description..."
             className="w-full h-8 pl-8 pr-2.5 text-[12.5px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px] focus:bg-white focus:border-[#4C9AFF] focus:outline-none"
           />
         </div>
@@ -192,29 +190,35 @@ export default function BoardView({
           Only my issues
         </button>
 
-        <select
+        <JiraSelect
+          multiple
           value={selectedPriority}
-          onChange={(e) => {
-            setSelectedPriority(e.target.value);
-            syncBoardParam('board_priority', e.target.value);
+          onChange={(val) => {
+            setSelectedPriority(val);
+            syncBoardParam('board_priority', val);
           }}
-          className="h-8 px-2.5 text-[12.5px] bg-[#F4F5F7] text-[#42526E] rounded-[3px] border border-transparent hover:bg-[#EBECF0] focus:outline-none cursor-pointer"
-        >
-          <option value="ALL">All priorities</option>
-          <option value="highest">Highest</option>
-          <option value="high">High</option>
-          <option value="medium">Medium</option>
-          <option value="low">Low</option>
-          <option value="lowest">Lowest</option>
-        </select>
+          placeholder="All priorities"
+          className="h-8 px-2.5 text-[12.5px] bg-[#F4F5F7] border-transparent hover:bg-[#EBECF0] w-40"
+          menuWidth={180}
+          options={['highest', 'high', 'medium', 'low', 'lowest'].map((p) => ({
+            value: p,
+            label: p.charAt(0).toUpperCase() + p.slice(1),
+            render: () => (
+              <span className="flex items-center gap-1.5 capitalize">
+                <PriorityIcon priority={p} size={14} />
+                <span>{p}</span>
+              </span>
+            ),
+          }))}
+        />
 
-        {(filterText || onlyMyIssues || selectedAssignee !== 'ALL' || selectedPriority !== 'ALL') && (
+        {(filterText || onlyMyIssues || selectedAssignee !== 'ALL' || selectedPriority.length > 0) && (
           <button
             onClick={() => {
               handleFilterTextChange('');
               setOnlyMyIssues(false);
               setSelectedAssignee('ALL');
-              setSelectedPriority('ALL');
+              setSelectedPriority([]);
               const url = new URL(window.location.href);
               ['board_q', 'board_assignee', 'board_mine', 'board_priority'].forEach((k) =>
                 url.searchParams.delete(k)
@@ -262,21 +266,29 @@ export default function BoardView({
 
                 {/* Cards */}
                 <div className="space-y-2.5 flex-1">
-                  {colIssues.map((iss) => {
-                    const dueState = getDueDateState(iss.due_date, iss.status);
-                    const assignee = iss.assignee_id ? userMap[iss.assignee_id] : null;
-                    return (
-                      <div
-                        key={iss.id}
-                        draggable
-                        onDragStart={() => setDraggedIssueId(iss.id)}
-                        onDragEnd={() => {
-                          setDraggedIssueId(null);
-                          setDragOverCol(null);
-                        }}
-                        onClick={() => onSelectIssue(iss.id)}
-                        className="bg-white rounded-[6px] p-3.5 shadow-[0_1px_2px_rgba(9,30,66,0.06)] border border-[#DFE1E6] hover:shadow-sm hover:border-[#B3D4FF] cursor-pointer transition-all group"
-                      >
+                  {colIssues.length === 0 ? (
+                    <div className="h-24 rounded-[6px] border border-dashed border-[#DFE1E6] flex items-center justify-center text-[12px] text-[#97A0AF]">
+                      Drop tasks here
+                    </div>
+                  ) : (
+                    colIssues.map((iss) => {
+                      const dueState = getDueDateState(iss.due_date, iss.status);
+                      const assignee = iss.assignee_id ? userMap[iss.assignee_id] : null;
+                      const isDragging = draggedIssueId === iss.id;
+                      return (
+                        <div
+                          key={iss.id}
+                          draggable
+                          onDragStart={() => setDraggedIssueId(iss.id)}
+                          onDragEnd={() => {
+                            setDraggedIssueId(null);
+                            setDragOverCol(null);
+                          }}
+                          onClick={() => onSelectIssue(iss.id)}
+                          className={`bg-white rounded-[6px] p-3.5 shadow-[0_1px_2px_rgba(9,30,66,0.06)] border border-[#DFE1E6] hover:shadow-sm hover:border-[#B3D4FF] cursor-pointer transition-all group ${
+                            isDragging ? 'opacity-50 scale-[0.98] ring-2 ring-[#4C9AFF]' : ''
+                          }`}
+                        >
                         <div className="text-[13.5px] font-medium text-[#172B4D] leading-snug mb-2.5 group-hover:text-[#0052CC]">
                           {iss.title}
                         </div>
@@ -355,12 +367,28 @@ export default function BoardView({
                               </span>
                             )}
                             <PriorityIcon priority={iss.priority} size={14} />
+                            {(iss.participants || []).length > 0 && (
+                              <div
+                                className="flex items-center -space-x-1.5"
+                                title={`Participated: ${iss.participants.map((p) => `${p.name}${p.working_hours != null ? ` (${p.working_hours}h)` : ''}`).join(', ')}`}
+                              >
+                                {iss.participants.slice(0, 3).map((p) => (
+                                  <UserAvatar key={p.user_id} user={p} size={20} />
+                                ))}
+                                {iss.participants.length > 3 && (
+                                  <span className="w-5 h-5 rounded-full bg-[#EBECF0] text-[#42526E] text-[9px] font-bold flex items-center justify-center ring-2 ring-white">
+                                    +{iss.participants.length - 3}
+                                  </span>
+                                )}
+                              </div>
+                            )}
                             <UserAvatar user={assignee} size={22} />
                           </div>
                         </div>
                       </div>
-                    );
-                  })}
+                      );
+                    })
+                  )}
                 </div>
 
                 {/* Quick Create */}
