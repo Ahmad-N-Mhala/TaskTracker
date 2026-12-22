@@ -11,8 +11,17 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
       rel="stylesheet"
     />
+    <script>
+      (function () {
+        try {
+          if (localStorage.getItem('hnw_theme') === 'dark') {
+            document.documentElement.classList.add('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-[#FFFFFF] text-[#172B4D] antialiased selection:bg-[#DEEBFF] selection:text-[#0747A6]">
+  <body class="bg-[#FFFFFF] text-[#172B4D] antialiased selection:bg-[#E6F8F3] selection:text-[#1E8A70]">
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

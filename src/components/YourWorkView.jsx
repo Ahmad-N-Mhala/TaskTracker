@@ -20,7 +20,7 @@ export default function YourWorkView({
   }, [allIssues, currentUser]);
 
   return (
-    <div className="p-6 max-w-6xl mx-auto space-y-6">
+    <div className="p-6 w-full space-y-6">
       <div>
         <h1 className="text-[22px] font-semibold text-[#172B4D] tracking-tight">Your work</h1>
         <p className="text-[13px] text-[#5E6C84]">
@@ -40,11 +40,11 @@ export default function YourWorkView({
               <button
                 key={p.id}
                 onClick={() => onSelectProject(p)}
-                className="bg-white border border-[#DFE1E6] hover:border-[#4C9AFF] rounded-[4px] p-4 text-left transition shadow-xs cursor-pointer flex items-start gap-3"
+                className="bg-white border border-[#DFE1E6] hover:border-[#45CCA9] rounded-[4px] p-4 text-left transition shadow-xs cursor-pointer flex items-start gap-3"
               >
                 <span
                   className="w-9 h-9 rounded-[4px] flex items-center justify-center text-white font-bold text-[12px] shrink-0"
-                  style={{ backgroundColor: p.avatar_color || '#0052CC' }}
+                  style={{ backgroundColor: p.avatar_color || '#2dbb99' }}
                 >
                   {p.key.slice(0, 3)}
                 </span>
@@ -80,34 +80,38 @@ export default function YourWorkView({
                   onClick={() => onSelectIssue(iss.id)}
                   className="w-full px-4 py-2.5 text-left hover:bg-[#FAFBFC] flex items-center justify-between gap-3 cursor-pointer"
                 >
-                  <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
                     <IssueTypeIcon type={iss.type} size={14} />
-                    <span className="font-mono text-[12px] text-[#5E6C84] shrink-0">{iss.issue_key}</span>
+                    <span className="font-mono text-[12px] text-[#5E6C84] shrink-0 w-20">{iss.issue_key}</span>
                     <span className="text-[13.5px] font-medium text-[#172B4D] truncate">{iss.title}</span>
                     <span className="hidden sm:inline-flex items-center gap-1 text-[11.5px] text-[#6B778C] shrink-0">
                       <FolderKanban size={11} />
                       {iss.project_name}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2.5 shrink-0">
-                    {due && (
-                      <span
-                        className={`inline-flex items-center gap-1 text-[11px] font-medium px-1.5 py-0.5 rounded ${
-                          due.variant === 'overdue'
-                            ? 'bg-[#FFEBE6] text-[#BF2600]'
-                            : due.variant === 'soon'
-                            ? 'bg-[#FFFAE6] text-[#974F0C]'
-                            : 'bg-[#F4F5F7] text-[#42526E]'
-                        }`}
-                      >
-                        <Calendar size={10} />
-                        {due.label}
-                      </span>
-                    )}
-                    <span className={`text-[10.5px] font-bold px-2 py-0.5 rounded ${st.bg} ${st.text}`}>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <div className="hidden sm:flex w-[126px] justify-end">
+                      {due && (
+                        <span
+                          className={`inline-flex items-center gap-1 text-[11px] font-medium px-1.5 py-0.5 rounded whitespace-nowrap ${
+                            due.variant === 'overdue'
+                              ? 'bg-[#FFEBE6] text-[#BF2600]'
+                              : due.variant === 'soon'
+                              ? 'bg-[#FFFAE6] text-[#974F0C]'
+                              : 'bg-[#F4F5F7] text-[#42526E]'
+                          }`}
+                        >
+                          <Calendar size={10} />
+                          {due.label}
+                        </span>
+                      )}
+                    </div>
+                    <span className={`w-[100px] text-center text-[10.5px] font-bold px-2 py-0.5 rounded whitespace-nowrap ${st.bg} ${st.text}`}>
                       {st.label}
                     </span>
-                    <PriorityIcon priority={iss.priority} size={14} />
+                    <div className="w-5 flex justify-center">
+                      <PriorityIcon priority={iss.priority} size={14} />
+                    </div>
                   </div>
                 </button>
               );

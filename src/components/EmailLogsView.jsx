@@ -128,12 +128,12 @@ export default function EmailLogsView({ currentUser }) {
   const endIdx = Math.min(total, page * pageSize);
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-5">
+    <div className="p-6 w-full space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="text-[12px] text-[#6B778C] mb-0.5">Administration / Email Logs</div>
           <h1 className="text-[22px] font-semibold text-[#172B4D] tracking-tight flex items-center gap-2">
-            <MailCheck size={22} className="text-[#0052CC]" />
+            <MailCheck size={22} className="text-[#2dbb99]" />
             Email Delivery Logs ({total.toLocaleString()})
           </h1>
           <p className="text-[13px] text-[#5E6C84] mt-0.5">
@@ -152,7 +152,7 @@ export default function EmailLogsView({ currentUser }) {
           </button>
           <button
             onClick={exportPageCsv}
-            className="px-3 py-1.5 rounded-[4px] text-[13px] font-semibold bg-[#0052CC] hover:bg-[#0747A6] text-white flex items-center gap-1.5 cursor-pointer"
+            className="px-3 py-1.5 rounded-[4px] text-[13px] font-semibold bg-[#2dbb99] hover:bg-[#1E8A70] text-white flex items-center gap-1.5 cursor-pointer"
           >
             <FileSpreadsheet size={14} />
             Export CSV
@@ -175,13 +175,13 @@ export default function EmailLogsView({ currentUser }) {
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             placeholder="Search recipient, subject, or body..."
-            className="w-full h-8 pl-8 pr-2.5 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px] focus:outline-none focus:border-[#0052CC]"
+            className="w-full h-8 pl-8 pr-2.5 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px] focus:outline-none focus:border-[#2dbb99]"
           />
         </div>
         {activeFilterCount > 0 && (
           <button
             onClick={resetFilters}
-            className="text-[12px] font-medium text-[#0052CC] hover:underline cursor-pointer"
+            className="text-[12px] font-medium text-[#2dbb99] hover:underline cursor-pointer"
           >
             Clear {activeFilterCount} filter{activeFilterCount === 1 ? '' : 's'}
           </button>
@@ -206,7 +206,7 @@ export default function EmailLogsView({ currentUser }) {
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Recipient, subject, or body..."
-              className="w-full h-8 pl-8 pr-2.5 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px] focus:outline-none focus:border-[#0052CC]"
+              className="w-full h-8 pl-8 pr-2.5 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px] focus:outline-none focus:border-[#2dbb99]"
             />
           </div>
         </div>
@@ -315,7 +315,7 @@ export default function EmailLogsView({ currentUser }) {
                           ? 'bg-[#E3FCEF] text-[#006644]'
                           : l.status === 'failed'
                           ? 'bg-[#FFEBE6] text-[#BF2600]'
-                          : 'bg-[#DEEBFF] text-[#0747A6]'
+                          : 'bg-[#E6F8F3] text-[#1E8A70]'
                       }`}
                     >
                       {l.status === 'sent' ? (
@@ -337,7 +337,7 @@ export default function EmailLogsView({ currentUser }) {
                   <td className="py-2.5 px-3 text-right">
                     <button
                       onClick={() => setSelectedLog(l)}
-                      className="px-2 py-1 rounded-[4px] text-[12px] font-medium text-[#0052CC] hover:bg-[#E9F2FF] inline-flex items-center gap-1 cursor-pointer"
+                      className="px-2 py-1 rounded-[4px] text-[12px] font-medium text-[#2dbb99] hover:bg-[#EBF9F5] inline-flex items-center gap-1 cursor-pointer"
                     >
                       <Eye size={13} />
                       View

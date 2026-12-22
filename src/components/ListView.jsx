@@ -116,7 +116,7 @@ export default function ListView({
   };
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-4">
+    <div className="p-6 w-full space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="text-[12px] text-[#6B778C] mb-0.5">Projects / {project.name} / List</div>
@@ -124,7 +124,7 @@ export default function ListView({
         </div>
         <button
           onClick={onOpenCreateIssue}
-          className="px-3 py-1.5 rounded-[3px] text-[13px] font-semibold bg-[#0052CC] hover:bg-[#0747A6] text-white flex items-center gap-1.5 cursor-pointer"
+          className="px-3 py-1.5 rounded-[3px] text-[13px] font-semibold bg-[#2dbb99] hover:bg-[#1E8A70] text-white flex items-center gap-1.5 cursor-pointer"
         >
           <Plus size={14} />
           Create issue
@@ -140,7 +140,7 @@ export default function ListView({
             value={search}
             onChange={(e) => handleSearchChange(e.target.value)}
             placeholder="Search task, user, description..."
-            className="w-full h-8 pl-8 pr-2.5 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px] focus:bg-white focus:border-[#4C9AFF] focus:outline-none"
+            className="w-full h-8 pl-8 pr-2.5 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px] focus:bg-white focus:border-[#45CCA9] focus:outline-none"
           />
         </div>
         <JiraSelect

@@ -232,13 +232,13 @@ export default function AdminWorkloadView({ currentUser, projects = [], onSelect
   };
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
+    <div className="p-6 w-full space-y-6">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="text-[12px] text-[#6B778C] mb-0.5">Administration / Team Workload Report</div>
           <h1 className="text-[22px] font-semibold text-[#172B4D] tracking-tight flex items-center gap-2">
-            <Clock size={22} className="text-[#0052CC]" />
+            <Clock size={22} className="text-[#2dbb99]" />
             Team &amp; Member Workload Report
           </h1>
           <p className="text-[13px] text-[#5E6C84] mt-0.5">
@@ -267,7 +267,7 @@ export default function AdminWorkloadView({ currentUser, projects = [], onSelect
           </button>
           <button
             onClick={exportCsv}
-            className="px-3 py-1.5 rounded-[4px] text-[13px] font-semibold bg-[#0052CC] hover:bg-[#0747A6] text-white flex items-center gap-1.5 cursor-pointer"
+            className="px-3 py-1.5 rounded-[4px] text-[13px] font-semibold bg-[#2dbb99] hover:bg-[#1E8A70] text-white flex items-center gap-1.5 cursor-pointer"
           >
             <FileSpreadsheet size={14} />
             Export CSV
@@ -290,7 +290,7 @@ export default function AdminWorkloadView({ currentUser, projects = [], onSelect
             <div className="bg-white border border-[#DFE1E6] rounded-[6px] p-4">
               <div className="flex items-center justify-between text-[#5E6C84] text-[12px] font-semibold">
                 <span>Total Logged Hours</span>
-                <Clock size={16} className="text-[#0052CC]" />
+                <Clock size={16} className="text-[#2dbb99]" />
               </div>
               <div className="text-[24px] font-bold text-[#172B4D] mt-1">
                 {formatMinutes(visibleOverall.totalLoggedMinutes)}
@@ -344,7 +344,7 @@ export default function AdminWorkloadView({ currentUser, projects = [], onSelect
                     <span key={t.id} className="inline-flex items-center gap-1.5">
                       <span
                         className="w-2.5 h-2.5 rounded-full inline-block"
-                        style={{ backgroundColor: t.color || '#0052CC' }}
+                        style={{ backgroundColor: t.color || '#2dbb99' }}
                       />
                       <span className="text-[#172B4D] font-medium">{t.name}</span>
                     </span>
@@ -360,7 +360,7 @@ export default function AdminWorkloadView({ currentUser, projects = [], onSelect
                         <span className="font-medium text-[#172B4D] flex items-center gap-2">
                           <span
                             className="w-2.5 h-2.5 rounded-full shrink-0"
-                            style={{ backgroundColor: t.color || '#0052CC' }}
+                            style={{ backgroundColor: t.color || '#2dbb99' }}
                           />
                           {t.name}
                           <span className="text-[11.5px] text-[#6B778C]">({t.members.length} members)</span>
@@ -374,7 +374,7 @@ export default function AdminWorkloadView({ currentUser, projects = [], onSelect
                           className="h-full rounded-full transition-all"
                           style={{
                             width: `${t.totalLoggedMinutes > 0 ? Math.max(2, pct) : 0}%`,
-                            backgroundColor: t.color || '#0052CC',
+                            backgroundColor: t.color || '#2dbb99',
                           }}
                         />
                       </div>
@@ -408,7 +408,7 @@ export default function AdminWorkloadView({ currentUser, projects = [], onSelect
                         )}
                         <span
                           className="w-3.5 h-3.5 rounded-full shrink-0"
-                          style={{ backgroundColor: team.color || '#0052CC' }}
+                          style={{ backgroundColor: team.color || '#2dbb99' }}
                         />
                         <div>
                           <div className="text-[15.5px] font-semibold text-[#172B4D]">{team.name}</div>
@@ -478,7 +478,7 @@ export default function AdminWorkloadView({ currentUser, projects = [], onSelect
                                             type="button"
                                             onClick={() => onSelectIssue?.(tk.issue_id)}
                                             title={`${tk.issue_title} (${formatMinutes(tk.minutes)})`}
-                                            className="px-2 py-0.5 rounded bg-[#F4F5F7] hover:bg-[#DEEBFF] text-[11px] font-mono text-[#172B4D] hover:text-[#0052CC] border border-[#DFE1E6] cursor-pointer"
+                                            className="px-2 py-0.5 rounded bg-[#F4F5F7] hover:bg-[#E6F8F3] text-[11px] font-mono text-[#172B4D] hover:text-[#2dbb99] border border-[#DFE1E6] cursor-pointer"
                                           >
                                             {tk.issue_key} · {formatMinutes(tk.minutes)}
                                           </button>
@@ -505,7 +505,7 @@ export default function AdminWorkloadView({ currentUser, projects = [], onSelect
                                           className="h-full rounded-full"
                                           style={{
                                             width: `${m.sharePct}%`,
-                                            backgroundColor: team.color || '#0052CC',
+                                            backgroundColor: team.color || '#2dbb99',
                                           }}
                                         />
                                       </div>
@@ -547,7 +547,7 @@ export default function AdminWorkloadView({ currentUser, projects = [], onSelect
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Filter team or member..."
-              className="w-full h-8 pl-8 pr-2.5 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px] focus:outline-none focus:border-[#0052CC]"
+              className="w-full h-8 pl-8 pr-2.5 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px] focus:outline-none focus:border-[#2dbb99]"
             />
           </div>
         </div>
@@ -705,7 +705,7 @@ export default function AdminWorkloadView({ currentUser, projects = [], onSelect
             value={minHours}
             onChange={(e) => setMinHours(e.target.value)}
             placeholder="e.g. 2"
-            className="w-full h-8 px-2.5 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px] focus:outline-none focus:border-[#0052CC]"
+            className="w-full h-8 px-2.5 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px] focus:outline-none focus:border-[#2dbb99]"
           />
         </div>
       </TableFilterDrawer>

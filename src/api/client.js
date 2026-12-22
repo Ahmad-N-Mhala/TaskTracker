@@ -41,6 +41,7 @@ export const api = {
     request('/api/auth/change-password', { method: 'POST', body: JSON.stringify(payload) }),
   updateProfile: (payload) =>
     request('/api/auth/profile', { method: 'PATCH', body: JSON.stringify(payload) }),
+  getUserProfile: (id) => request(`/api/users/${id}/profile`),
 
   // Super Admin User Management
   adminListUsers: () => request('/api/admin/users'),
@@ -124,6 +125,9 @@ export const api = {
   getIssue: (id) => request(`/api/issues/${id}`),
   createIssue: (payload) => request('/api/issues', { method: 'POST', body: JSON.stringify(payload) }),
   updateIssue: (id, payload) => request(`/api/issues/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  approveIssue: (id) => request(`/api/issues/${id}/approve`, { method: 'POST' }),
+  returnIssue: (id, reason = '') =>
+    request(`/api/issues/${id}/return`, { method: 'POST', body: JSON.stringify({ reason }) }),
   deleteIssue: (id) => request(`/api/issues/${id}`, { method: 'DELETE' }),
 
   // GitHub Branches (Development panel)
@@ -149,6 +153,7 @@ export const api = {
   // Notifications
   getNotifications: () => request('/api/notifications'),
   markNotificationRead: (id) => request(`/api/notifications/${id}/read`, { method: 'PATCH' }),
+  markNotificationUnread: (id) => request(`/api/notifications/${id}/unread`, { method: 'PATCH' }),
   markAllNotificationsRead: () => request('/api/notifications/read-all', { method: 'POST' }),
 
   // Project Labels & Custom Fields

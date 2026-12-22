@@ -182,7 +182,7 @@ export default function DeletedTasksView({ currentUser, projects = [], users = [
   };
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-5">
+    <div className="p-6 w-full space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="text-[12px] text-[#6B778C] mb-0.5">Administration / Deleted Tasks</div>
@@ -206,7 +206,7 @@ export default function DeletedTasksView({ currentUser, projects = [], users = [
           </button>
           <button
             onClick={exportCsv}
-            className="px-3 py-1.5 rounded-[4px] text-[13px] font-semibold bg-[#0052CC] hover:bg-[#0747A6] text-white flex items-center gap-1.5 cursor-pointer"
+            className="px-3 py-1.5 rounded-[4px] text-[13px] font-semibold bg-[#2dbb99] hover:bg-[#1E8A70] text-white flex items-center gap-1.5 cursor-pointer"
           >
             <FileSpreadsheet size={14} />
             Export CSV

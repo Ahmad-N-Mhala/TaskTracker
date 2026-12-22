@@ -201,13 +201,13 @@ export default function AdminDashboardView({ currentUser, onOpenProject }) {
   };
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
+    <div className="p-6 w-full space-y-6">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="text-[12px] text-[#6B778C] mb-0.5">Administration / Executive Dashboard</div>
           <h1 className="text-[22px] font-semibold text-[#172B4D] tracking-tight flex items-center gap-2">
-            <BarChart3 size={22} className="text-[#0052CC]" />
+            <BarChart3 size={22} className="text-[#2dbb99]" />
             Teams &amp; Projects Progress
           </h1>
           <p className="text-[13px] text-[#5E6C84] mt-0.5">
@@ -229,7 +229,7 @@ export default function AdminDashboardView({ currentUser, onOpenProject }) {
           <FilterButton activeCount={activeFilterCount} onClick={() => setFiltersOpen(true)} />
           <button
             onClick={exportCsv}
-            className="px-3 py-1.5 rounded-[4px] text-[13px] font-semibold bg-[#0052CC] hover:bg-[#0747A6] text-white flex items-center gap-1.5 cursor-pointer"
+            className="px-3 py-1.5 rounded-[4px] text-[13px] font-semibold bg-[#2dbb99] hover:bg-[#1E8A70] text-white flex items-center gap-1.5 cursor-pointer"
           >
             <FileSpreadsheet size={14} />
             Export CSV
@@ -255,7 +255,7 @@ export default function AdminDashboardView({ currentUser, onOpenProject }) {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Filter team or project..."
-              className="w-full h-8 pl-8 pr-2.5 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px] focus:outline-none focus:border-[#0052CC]"
+              className="w-full h-8 pl-8 pr-2.5 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px] focus:outline-none focus:border-[#2dbb99]"
             />
           </div>
         </div>
@@ -286,7 +286,7 @@ export default function AdminDashboardView({ currentUser, onOpenProject }) {
             value={minCompletion}
             onChange={(e) => setMinCompletion(e.target.value)}
             placeholder="e.g. 50"
-            className="w-full h-8 px-2.5 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px] focus:outline-none focus:border-[#0052CC]"
+            className="w-full h-8 px-2.5 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px] focus:outline-none focus:border-[#2dbb99]"
           />
         </div>
 
@@ -295,7 +295,7 @@ export default function AdminDashboardView({ currentUser, onOpenProject }) {
             type="checkbox"
             checked={overdueOnly}
             onChange={(e) => setOverdueOnly(e.target.checked)}
-            className="rounded border-[#DFE1E6] text-[#0052CC] focus:ring-[#0052CC]"
+            className="rounded border-[#DFE1E6] text-[#2dbb99] focus:ring-[#2dbb99]"
           />
           <span className="text-[12.5px] font-medium text-[#172B4D]">
             Show only projects with overdue tasks
@@ -393,7 +393,7 @@ export default function AdminDashboardView({ currentUser, onOpenProject }) {
             <div className="bg-white border border-[#DFE1E6] rounded-[6px] p-4">
               <div className="flex items-center justify-between text-[#5E6C84] text-[12px] font-semibold">
                 <span>Teams &amp; Projects</span>
-                <Users size={16} className="text-[#0052CC]" />
+                <Users size={16} className="text-[#2dbb99]" />
               </div>
               <div className="text-[24px] font-bold text-[#172B4D] mt-1">
                 {overall.teamCount}{' '}
@@ -456,7 +456,7 @@ export default function AdminDashboardView({ currentUser, onOpenProject }) {
                 In Review
               </span>
               <span className="inline-flex items-center gap-1.5 text-[#172B4D]">
-                <span className="w-3 h-3 rounded-[2px] bg-[#0052CC] inline-block" />
+                <span className="w-3 h-3 rounded-[2px] bg-[#2dbb99] inline-block" />
                 In Progress
               </span>
               <span className="inline-flex items-center gap-1.5 text-[#172B4D]">
@@ -491,7 +491,7 @@ export default function AdminDashboardView({ currentUser, onOpenProject }) {
                         {isCollapsed ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
                         <span
                           className="w-3.5 h-3.5 rounded-full shrink-0"
-                          style={{ backgroundColor: team.color || '#0052CC' }}
+                          style={{ backgroundColor: team.color || '#2dbb99' }}
                         />
                         <div>
                           <div className="flex items-center gap-2">
@@ -499,7 +499,7 @@ export default function AdminDashboardView({ currentUser, onOpenProject }) {
                             <span className="text-[11.5px] font-medium px-2 py-0.5 rounded-full bg-[#EBECF0] text-[#42526E]">
                               {team.memberCount} members
                             </span>
-                            <span className="text-[11.5px] font-medium px-2 py-0.5 rounded-full bg-[#E9F2FF] text-[#0747A6]">
+                            <span className="text-[11.5px] font-medium px-2 py-0.5 rounded-full bg-[#EBF9F5] text-[#1E8A70]">
                               {team.projects.length} projects
                             </span>
                             {st.overdue > 0 && (
@@ -541,7 +541,7 @@ export default function AdminDashboardView({ currentUser, onOpenProject }) {
                               title={`In Review: ${st.inReview}`}
                             />
                             <div
-                              className="h-full bg-[#0052CC]"
+                              className="h-full bg-[#2dbb99]"
                               style={{ width: `${(st.inProgress / total) * 100}%` }}
                               title={`In Progress: ${st.inProgress}`}
                             />
@@ -582,7 +582,7 @@ export default function AdminDashboardView({ currentUser, onOpenProject }) {
                                       <div className="flex items-center gap-2.5">
                                         <span
                                           className="w-6 h-6 rounded-[4px] text-[10px] font-bold text-white flex items-center justify-center shrink-0"
-                                          style={{ backgroundColor: p.avatar_color || '#0052CC' }}
+                                          style={{ backgroundColor: p.avatar_color || '#2dbb99' }}
                                         >
                                           {p.key.slice(0, 3)}
                                         </span>
@@ -600,7 +600,7 @@ export default function AdminDashboardView({ currentUser, onOpenProject }) {
                                       </span>
                                     </td>
                                     <td className="py-3 px-3 text-center">
-                                      <span className="px-2 py-0.5 rounded bg-[#DEEBFF] text-[#0747A6] text-[11.5px] font-semibold">
+                                      <span className="px-2 py-0.5 rounded bg-[#E6F8F3] text-[#1E8A70] text-[11.5px] font-semibold">
                                         {ps.inProgress}
                                       </span>
                                     </td>
@@ -638,7 +638,7 @@ export default function AdminDashboardView({ currentUser, onOpenProject }) {
                                             style={{ width: `${(ps.inReview / pTotal) * 100}%` }}
                                           />
                                           <div
-                                            className="h-full bg-[#0052CC]"
+                                            className="h-full bg-[#2dbb99]"
                                             style={{ width: `${(ps.inProgress / pTotal) * 100}%` }}
                                           />
                                         </div>
@@ -650,7 +650,7 @@ export default function AdminDashboardView({ currentUser, onOpenProject }) {
                                     <td className="py-3 px-4 text-right">
                                       <button
                                         onClick={() => onOpenProject?.(p)}
-                                        className="px-2.5 py-1 rounded-[4px] text-[12px] font-medium text-[#0052CC] hover:bg-[#E9F2FF] inline-flex items-center gap-1 cursor-pointer"
+                                        className="px-2.5 py-1 rounded-[4px] text-[12px] font-medium text-[#2dbb99] hover:bg-[#EBF9F5] inline-flex items-center gap-1 cursor-pointer"
                                       >
                                         <FolderKanban size={12} />
                                         Open
@@ -715,7 +715,7 @@ export default function AdminDashboardView({ currentUser, onOpenProject }) {
                                         </span>
                                       </td>
                                       <td className="py-2.5 px-3 text-center">
-                                        <span className="px-2 py-0.5 rounded bg-[#DEEBFF] text-[#0747A6] text-[11.5px] font-semibold">
+                                        <span className="px-2 py-0.5 rounded bg-[#E6F8F3] text-[#1E8A70] text-[11.5px] font-semibold">
                                           {ms.inProgress || 0}
                                         </span>
                                       </td>
@@ -755,7 +755,7 @@ export default function AdminDashboardView({ currentUser, onOpenProject }) {
                                               title={`In Review: ${ms.inReview || 0}`}
                                             />
                                             <div
-                                              className="h-full bg-[#0052CC]"
+                                              className="h-full bg-[#2dbb99]"
                                               style={{ width: `${((ms.inProgress || 0) / mTotal) * 100}%` }}
                                               title={`In Progress: ${ms.inProgress || 0}`}
                                             />

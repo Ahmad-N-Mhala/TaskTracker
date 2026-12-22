@@ -5,8 +5,9 @@ import { STATUSES, STATUS_MAP } from '../constants/jira';
 
 const BORDER_MAP = {
   TODO: 'border-[#C1C7D0]',
-  IN_PROGRESS: 'border-[#4C9AFF]/60',
+  IN_PROGRESS: 'border-[#45CCA9]/60',
   IN_REVIEW: 'border-[#998DD9]/60',
+  PENDING_APPROVAL: 'border-[#FFAB00]/60',
   DONE: 'border-[#57D9A3]/70',
 };
 
@@ -74,7 +75,7 @@ export default function StatusDropdown({ value, onChange, size = 'sm' }) {
               onClick={(e) => e.stopPropagation()}
               className="fixed z-[100] w-52 bg-white border border-[#DFE1E6] rounded-[8px] shadow-[0_8px_24px_rgba(9,30,66,0.16)] py-1.5"
             >
-              {STATUSES.map((s) => {
+              {STATUSES.filter((s) => !s.systemOnly).map((s) => {
                 const isSelected = s.id === current.id;
                 return (
                   <button
@@ -86,8 +87,8 @@ export default function StatusDropdown({ value, onChange, size = 'sm' }) {
                     }}
                     className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 transition cursor-pointer border-l-2 ${
                       isSelected
-                        ? 'bg-[#F4F5F7] border-[#0052CC]'
-                        : 'border-transparent hover:bg-[#F4F5F7] hover:border-[#0052CC]'
+                        ? 'bg-[#F4F5F7] border-[#2dbb99]'
+                        : 'border-transparent hover:bg-[#F4F5F7] hover:border-[#2dbb99]'
                     }`}
                   >
                     <span
@@ -97,7 +98,7 @@ export default function StatusDropdown({ value, onChange, size = 'sm' }) {
                     >
                       {s.label}
                     </span>
-                    {isSelected && <Check size={13} className="text-[#0052CC]" strokeWidth={2.5} />}
+                    {isSelected && <Check size={13} className="text-[#2dbb99]" strokeWidth={2.5} />}
                   </button>
                 );
               })}

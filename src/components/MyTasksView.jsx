@@ -7,6 +7,9 @@ import {
   CheckCircle2,
   ListChecks,
   RotateCcw,
+  ShieldCheck,
+  Check,
+  Undo2,
 } from 'lucide-react';
 import {
   ISSUE_TYPES,
@@ -26,11 +29,18 @@ import TableFilterDrawer, { FilterButton } from './TableFilterDrawer';
 export default function MyTasksView({
   currentUser,
   projects = [],
+  teams = [],
+  users = [],
   projectLabels = [],
   allIssues = [],
   onSelectIssue,
   onUpdateIssue,
+  onApproveIssue,
+  onReturnIssue,
 }) {
+  const [returningId, setReturningId] = useState(null);
+  const [returnReason, setReturnReason] = useState('');
+  const [actionBusyId, setActionBusyId] = useState(null);
   const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get('task_q') || '');
   const [statusFilter, setStatusFilter] = useState(() => {
     const raw = new URLSearchParams(window.location.search).get('task_status');
@@ -69,6 +79,23 @@ export default function MyTasksView({
     else url.searchParams.set(key, Array.isArray(val) ? val.join(',') : val);
     window.history.replaceState(window.history.state, '', url.pathname + url.search);
   };
+
+  const userMap = useMemo(() => Object.fromEntries(users.map((u) => [u.id, u])), [users]);
+
+  const pendingApprovalTasks = useMemo(() => {
+    if (!currentUser) return [];
+    const role = currentUser.system_role;
+    if (!['super_admin', 'director', 'vertical_lead'].includes(role)) return [];
+    return allIssues.filter((i) => {
+      if (i.status !== 'PENDING_APPROVAL') return false;
+      if (role === 'super_admin' || role === 'director') return true;
+      return teams.some(
+        (t) =>
+          t.vertical_lead_id === currentUser.id &&
+          (t.id === i.approval_team_id || (t.project_ids || []).includes(i.project_id))
+      );
+    });
+  }, [allIssues, currentUser, teams]);
 
   const myAllTasks = useMemo(() => {
     if (!currentUser) return [];
@@ -125,11 +152,11 @@ export default function MyTasksView({
   };
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-5">
+    <div className="p-6 w-full space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-[22px] font-semibold text-[#172B4D] tracking-tight flex items-center gap-2">
-            <CheckSquare size={22} className="text-[#0052CC]" />
+            <CheckSquare size={22} className="text-[#2dbb99]" />
             My Tasks
           </h1>
           <p className="text-[13px] text-[#5E6C84] mt-0.5">
@@ -148,6 +175,130 @@ export default function MyTasksView({
           </button>
         </div>
       </div>
+
+      {/* Vertical Lead / Director / Admin Pending Approval Section */}
+      {pendingApprovalTasks.length > 0 && (
+        <div className="bg-white border border-[#FF991F]/60 rounded-[6px] overflow-hidden shadow-xs">
+          <div className="px-4 py-3 bg-[#FFFAE6] border-b border-[#FF991F]/40 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <ShieldCheck size={17} className="text-[#974F0C]" />
+              <span className="text-[14px] font-semibold text-[#172B4D]">
+                Pending Approval ({pendingApprovalTasks.length})
+              </span>
+              <span className="text-[12px] text-[#974F0C] hidden sm:inline">
+                Completed by team members and awaiting your confirmation or return
+              </span>
+            </div>
+          </div>
+
+          <div className="divide-y divide-[#EBECF0]">
+            {pendingApprovalTasks.map((iss) => {
+              const submitter = userMap[iss.approval_requested_by || iss.assignee_id];
+              const isReturning = returningId === iss.id;
+              const isBusy = actionBusyId === iss.id;
+              return (
+                <div key={iss.id} className="px-4 py-3 hover:bg-[#F4F5F7]/60 transition space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div
+                      onClick={() => onSelectIssue(iss.id)}
+                      className="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer"
+                    >
+                      <IssueTypeIcon type={iss.type} size={14} />
+                      <span className="font-mono text-[12px] text-[#5E6C84] shrink-0">{iss.issue_key}</span>
+                      <span className="text-[13.5px] font-semibold text-[#172B4D] truncate hover:text-[#2dbb99]">
+                        {iss.title}
+                      </span>
+                      <span className="text-[11.5px] text-[#6B778C] shrink-0 hidden md:inline">
+                        • {iss.project_name}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      {submitter && (
+                        <span className="text-[12px] text-[#5E6C84] hidden sm:inline">
+                          By <strong className="text-[#172B4D]">{submitter.name}</strong>
+                        </span>
+                      )}
+                      {iss.working_hours !== null && iss.working_hours !== undefined && (
+                        <span className="text-[11.5px] font-mono px-2 py-0.5 rounded bg-[#EBECF0] text-[#42526E]">
+                          {iss.working_hours}h
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={async () => {
+                          setActionBusyId(iss.id);
+                          try {
+                            await onApproveIssue?.(iss.id);
+                          } finally {
+                            setActionBusyId(null);
+                          }
+                        }}
+                        className="px-3 py-1 rounded-[4px] text-[12px] font-semibold bg-[#00875A] hover:bg-[#006644] text-white flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                      >
+                        <Check size={13} />
+                        Confirm
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => {
+                          setReturningId(isReturning ? null : iss.id);
+                          setReturnReason('');
+                        }}
+                        className="px-3 py-1 rounded-[4px] text-[12px] font-semibold bg-[#FFEBE6] hover:bg-[#FFBDAD]/40 text-[#BF2600] border border-[#FF8F73]/50 flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                      >
+                        <Undo2 size={13} />
+                        Return
+                      </button>
+                    </div>
+                  </div>
+
+                  {isReturning && (
+                    <div className="flex flex-wrap items-center gap-2 pt-1 pl-6">
+                      <input
+                        type="text"
+                        value={returnReason}
+                        onChange={(e) => setReturnReason(e.target.value)}
+                        placeholder="Optional reason for returning (sent to the user)..."
+                        className="flex-1 min-w-[220px] h-8 px-2.5 text-[12.5px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[4px]"
+                      />
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={async () => {
+                          setActionBusyId(iss.id);
+                          try {
+                            await onReturnIssue?.(iss.id, returnReason);
+                            setReturningId(null);
+                            setReturnReason('');
+                          } finally {
+                            setActionBusyId(null);
+                          }
+                        }}
+                        className="px-3 py-1 rounded-[4px] text-[12px] font-semibold bg-[#DE350B] text-white cursor-pointer disabled:opacity-60"
+                      >
+                        Confirm Return
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReturningId(null);
+                          setReturnReason('');
+                        }}
+                        className="px-2.5 py-1 rounded-[4px] text-[12px] text-[#5E6C84] hover:bg-[#EBECF0] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <TableFilterDrawer
         open={filterDrawerOpen}
@@ -270,7 +421,7 @@ export default function MyTasksView({
         <div className="bg-white border border-[#DFE1E6] rounded-[6px] p-4">
           <div className="flex items-center justify-between text-[#5E6C84] text-[12px] font-semibold">
             <span>Open Tasks</span>
-            <ListChecks size={16} className="text-[#0052CC]" />
+            <ListChecks size={16} className="text-[#2dbb99]" />
           </div>
           <div className="text-[24px] font-bold text-[#172B4D] mt-1">{stats.open}</div>
           <div className="text-[12px] text-[#6B778C]">{stats.total} total assigned</div>

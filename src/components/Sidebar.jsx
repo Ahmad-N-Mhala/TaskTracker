@@ -45,6 +45,8 @@ export default function Sidebar({
   onOpenCreateProject,
   collapsed,
   onToggleCollapse,
+  mobileOpen = false,
+  onCloseMobile,
 }) {
   const [expandedTeams, setExpandedTeams] = useState({});
   const [projectSearch, setProjectSearch] = useState('');
@@ -62,9 +64,9 @@ export default function Sidebar({
     setExpandedTeams((prev) => ({ ...prev, [teamId]: prev[teamId] === false ? true : false }));
   };
 
-  if (collapsed) {
+  if (collapsed && !mobileOpen) {
     return (
-      <aside className="w-14 bg-[#FAFBFC] border-r border-[#DFE1E6] flex flex-col items-center py-3.5 gap-2 shrink-0">
+      <aside className="hidden md:flex w-14 bg-[#FAFBFC] border-r border-[#DFE1E6] flex-col items-center py-3.5 gap-2 shrink-0">
         <button
           onClick={onToggleCollapse}
           className="p-2 rounded-[6px] hover:bg-[#EBECF0] text-[#42526E] cursor-pointer"
@@ -83,7 +85,7 @@ export default function Sidebar({
               title={v.label}
               className={`relative p-2 rounded-[6px] transition cursor-pointer ${
                 active
-                  ? 'bg-[#E9F2FF] text-[#0052CC]'
+                  ? 'bg-[#EBF9F5] text-[#2dbb99]'
                   : 'text-[#5E6C84] hover:bg-[#EBECF0] hover:text-[#172B4D]'
               }`}
             >
@@ -129,16 +131,19 @@ export default function Sidebar({
     return (
       <button
         key={v.id}
-        onClick={() => onSelectView(v.id)}
+        onClick={() => {
+          onSelectView(v.id);
+          onCloseMobile?.();
+        }}
         className={`relative w-full px-2.5 py-2 rounded-[6px] text-[13px] flex items-center justify-between gap-2 transition cursor-pointer ${
           active
-            ? 'bg-[#E9F2FF] text-[#0052CC] font-semibold'
+            ? 'bg-[#EBF9F5] text-[#2dbb99] font-semibold'
             : 'text-[#42526E] font-medium hover:bg-[#EBECF0]/70 hover:text-[#172B4D]'
         }`}
       >
-        {active && <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-[#0052CC]" />}
+        {active && <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-[#2dbb99]" />}
         <div className="flex items-center gap-2.5 min-w-0">
-          <Icon size={15} className={active ? 'text-[#0052CC]' : 'text-[#5E6C84]'} />
+          <Icon size={15} className={active ? 'text-[#2dbb99]' : 'text-[#5E6C84]'} />
           <span className="truncate">{v.label}</span>
         </div>
         {badge}
@@ -149,7 +154,20 @@ export default function Sidebar({
   const q = projectSearch.trim().toLowerCase();
 
   return (
-    <aside className="w-64 bg-[#FAFBFC] border-r border-[#DFE1E6] flex flex-col shrink-0 select-none overflow-hidden">
+    <>
+      {mobileOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-[#091E42]/50 md:hidden"
+          onClick={() => onCloseMobile?.()}
+        />
+      )}
+      <aside
+        className={`${
+          mobileOpen
+            ? 'fixed inset-y-0 left-0 z-50 w-72 flex shadow-2xl md:static md:w-64 md:shadow-none'
+            : 'hidden md:flex w-64'
+        } bg-[#FAFBFC] border-r border-[#DFE1E6] flex-col shrink-0 select-none overflow-hidden`}
+      >
       {/* Active Project Header Card */}
       {activeProject && (
         <div className="p-3.5 border-b border-[#DFE1E6] shrink-0">
@@ -157,7 +175,7 @@ export default function Sidebar({
             <div className="flex items-center gap-2.5 min-w-0">
               <span
                 className="w-8 h-8 rounded-[6px] flex items-center justify-center text-white font-bold text-[11px] shrink-0 shadow-xs"
-                style={{ backgroundColor: activeProject.avatar_color || '#0052CC' }}
+                style={{ backgroundColor: activeProject.avatar_color || '#2dbb99' }}
               >
                 {activeProject.key.slice(0, 3)}
               </span>
@@ -239,7 +257,7 @@ export default function Sidebar({
                 ...teams.map((t) => ({
                   id: t.id,
                   name: t.name,
-                  color: t.color || '#0052CC',
+                  color: t.color || '#2dbb99',
                   projects: projects.filter((p) => (t.project_ids || []).includes(p.id)),
                 })),
                 ...(unassignedProjects.length > 0
@@ -302,14 +320,14 @@ export default function Sidebar({
                                 onClick={() => onSelectProject(proj)}
                                 className={`w-full px-2 py-1.5 rounded-[5px] text-[12.5px] flex items-center justify-between gap-2 transition cursor-pointer ${
                                   isSelected
-                                    ? 'bg-[#E9F2FF] text-[#0052CC] font-semibold'
+                                    ? 'bg-[#EBF9F5] text-[#2dbb99] font-semibold'
                                     : 'text-[#42526E] hover:bg-[#EBECF0]/70 hover:text-[#172B4D]'
                                 }`}
                               >
                                 <div className="flex items-center gap-2 min-w-0">
                                   <span
                                     className="w-4 h-4 rounded-[3px] text-[9px] font-bold text-white flex items-center justify-center shrink-0"
-                                    style={{ backgroundColor: proj.avatar_color || '#0052CC' }}
+                                    style={{ backgroundColor: proj.avatar_color || '#2dbb99' }}
                                   >
                                     {proj.key.slice(0, 2)}
                                   </span>
@@ -317,7 +335,7 @@ export default function Sidebar({
                                 </div>
                                 <span
                                   className={`font-mono text-[10px] px-1.5 py-0.2 rounded shrink-0 ${
-                                    isSelected ? 'bg-[#DEEBFF] text-[#0747A6]' : 'text-[#6B778C]'
+                                    isSelected ? 'bg-[#E6F8F3] text-[#1E8A70]' : 'text-[#6B778C]'
                                   }`}
                                 >
                                   {proj.key}
@@ -346,5 +364,6 @@ export default function Sidebar({
         </span>
       </div>
     </aside>
+    </>
   );
 }

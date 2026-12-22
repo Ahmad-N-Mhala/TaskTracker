@@ -28,7 +28,7 @@ export default function SummaryView({ project, issues, users, recentActivity, on
   );
 
   return (
-    <div className="p-6 max-w-6xl mx-auto space-y-6">
+    <div className="p-6 w-full space-y-6">
       <div>
         <div className="text-[12px] text-[#6B778C] mb-0.5">Projects / {project.name} / Summary</div>
         <h1 className="text-[22px] font-semibold text-[#172B4D] tracking-tight">Project Summary</h1>
@@ -40,7 +40,7 @@ export default function SummaryView({ project, issues, users, recentActivity, on
         <div className="bg-white border border-[#DFE1E6] rounded-[4px] p-4">
           <div className="flex items-center justify-between text-[#5E6C84] text-[12px] font-semibold uppercase">
             <span>Total Issues</span>
-            <ListChecks size={16} className="text-[#0052CC]" />
+            <ListChecks size={16} className="text-[#2dbb99]" />
           </div>
           <div className="text-[26px] font-bold text-[#172B4D] mt-1">{stats.total}</div>
           <div className="text-[12px] text-[#6B778C]">{stats.inProgress} actively in progress</div>

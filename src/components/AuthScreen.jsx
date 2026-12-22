@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { LayoutGrid, ShieldCheck, UserPlus, LogIn, KeyRound, Mail } from 'lucide-react';
+import { UserPlus, LogIn, KeyRound, Mail, Eye, EyeOff, Sun, Moon } from 'lucide-react';
 import { api, setStoredToken } from '../api/client';
 
-export default function AuthScreen({ onAuthenticated, initialMode, initialToken = '' }) {
+export default function AuthScreen({ onAuthenticated, initialMode, initialToken = '', theme = 'light', onChangeTheme }) {
   const detectMode = () => {
     if (initialMode) return initialMode;
     if (window.location.pathname === '/reset-password') return 'reset';
@@ -22,6 +22,7 @@ export default function AuthScreen({ onAuthenticated, initialMode, initialToken 
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   const switchMode = (nextMode) => {
     setMode(nextMode);
@@ -69,12 +70,6 @@ export default function AuthScreen({ onAuthenticated, initialMode, initialToken 
     }
   };
 
-  const quickFill = (demoEmail) => {
-    switchMode('login');
-    setEmail(demoEmail);
-    setPassword('password123');
-  };
-
   const heading =
     mode === 'login'
       ? 'Log in to continue'
@@ -85,15 +80,37 @@ export default function AuthScreen({ onAuthenticated, initialMode, initialToken 
       : 'Set a new password';
 
   return (
-    <div className="min-h-screen bg-[#F4F5F7] flex flex-col items-center justify-center p-4">
+    <div className="relative min-h-screen bg-[#F4F5F7] flex flex-col items-center justify-center p-4">
+      <button
+        type="button"
+        onClick={() => onChangeTheme?.(theme === 'dark' ? 'light' : 'dark')}
+        title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+        aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+        className="fixed top-4 right-4 px-3 py-1.5 rounded-full bg-white border border-[#DFE1E6] shadow-sm hover:bg-[#EBECF0] text-[#42526E] text-[12px] font-medium flex items-center gap-1.5 cursor-pointer transition"
+      >
+        {theme === 'dark' ? (
+          <>
+            <Sun size={14} className="text-[#E3B341]" />
+            <span>Light Mode</span>
+          </>
+        ) : (
+          <>
+            <Moon size={14} />
+            <span>Dark Mode</span>
+          </>
+        )}
+      </button>
+
       <div className="w-full max-w-md bg-white rounded-[6px] shadow-xl border border-[#DFE1E6] p-8">
         {/* Brand */}
         <div className="flex flex-col items-center justify-center gap-2 mb-6">
-          <img
-            src="/hnw-logo.png"
-            alt="HNW Logo"
-            className="h-12 w-auto object-contain"
-          />
+          <span className="hnw-logo-wrap inline-flex items-center">
+            <img
+              src="/hnw-logo.png"
+              alt="HNW Logo"
+              className="h-12 w-auto object-contain"
+            />
+          </span>
           <div className="text-center">
             <div className="font-bold text-[19px] text-[#172B4D] leading-tight">HNW Task Tracker</div>
           </div>
@@ -168,20 +185,30 @@ export default function AuthScreen({ onAuthenticated, initialMode, initialToken 
               </div>
               <div>
                 <label className="block text-[12px] font-semibold text-[#42526E] mb-1">New Password *</label>
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Minimum 6 characters"
-                  className="w-full h-9 px-3 text-[13.5px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[4px] focus:bg-white"
-                />
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Minimum 6 characters"
+                    className="w-full h-9 pl-3 pr-9 text-[13.5px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[4px] focus:bg-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#6B778C] hover:text-[#172B4D] cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
               </div>
               <div>
                 <label className="block text-[12px] font-semibold text-[#42526E] mb-1">Confirm New Password *</label>
                 <input
-                  type="password"
+                  type={showPassword ? 'text' : 'password'}
                   required
                   minLength={6}
                   value={confirmPassword}
@@ -201,28 +228,38 @@ export default function AuthScreen({ onAuthenticated, initialMode, initialToken 
                   <button
                     type="button"
                     onClick={() => switchMode('forgot')}
-                    className="text-[11.5px] text-[#0052CC] hover:underline cursor-pointer"
+                    className="text-[11.5px] text-[#2dbb99] hover:underline cursor-pointer"
                   >
                     Forgot password?
                   </button>
                 )}
               </div>
-              <input
-                type="password"
-                required
-                minLength={6}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Minimum 6 characters"
-                className="w-full h-9 px-3 text-[13.5px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[4px] focus:bg-white"
-              />
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter your password"
+                  className="w-full h-9 pl-3 pr-9 text-[13.5px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[4px] focus:bg-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#6B778C] hover:text-[#172B4D] cursor-pointer"
+                >
+                  {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                </button>
+              </div>
             </div>
           )}
 
           <button
             type="submit"
             disabled={loading}
-            className="w-full h-9 bg-[#0052CC] hover:bg-[#0747A6] text-white font-semibold text-[13.5px] rounded-[4px] flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-60"
+            className="w-full h-9 bg-[#2dbb99] hover:bg-[#1E8A70] text-white font-semibold text-[13.5px] rounded-[4px] flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-60"
           >
             {mode === 'login' ? (
               <LogIn size={15} />
@@ -252,7 +289,7 @@ export default function AuthScreen({ onAuthenticated, initialMode, initialToken 
               <button
                 type="button"
                 onClick={() => switchMode('login')}
-                className="text-[#0052CC] font-semibold hover:underline cursor-pointer"
+                className="text-[#2dbb99] font-semibold hover:underline cursor-pointer"
               >
                 Log in
               </button>
@@ -260,35 +297,6 @@ export default function AuthScreen({ onAuthenticated, initialMode, initialToken 
           </div>
         )}
 
-        {/* Quick Demo Credentials */}
-        {mode === 'login' && (
-          <div className="mt-6 pt-4 border-t border-[#EBECF0]">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[#6B778C] mb-2">
-              Quick Demo Sign-In (password: password123)
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => quickFill('ahmad@acme.dev')}
-                className="px-2.5 py-2 rounded-[4px] bg-[#DEEBFF]/60 hover:bg-[#DEEBFF] text-left border border-[#B3D4FF] cursor-pointer"
-              >
-                <div className="flex items-center gap-1 text-[12px] font-semibold text-[#0747A6]">
-                  <ShieldCheck size={13} />
-                  Super Admin
-                </div>
-                <div className="text-[11px] text-[#42526E] truncate">ahmad@acme.dev</div>
-              </button>
-              <button
-                type="button"
-                onClick={() => quickFill('sarah@acme.dev')}
-                className="px-2.5 py-2 rounded-[4px] bg-[#F4F5F7] hover:bg-[#EBECF0] text-left border border-[#DFE1E6] cursor-pointer"
-              >
-                <div className="text-[12px] font-semibold text-[#172B4D]">Standard User</div>
-                <div className="text-[11px] text-[#42526E] truncate">sarah@acme.dev</div>
-              </button>
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );

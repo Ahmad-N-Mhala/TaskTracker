@@ -312,11 +312,11 @@ export default function EmailSettingsView({ currentUser }) {
   };
 
   return (
-    <div className="p-6 max-w-6xl mx-auto space-y-5">
+    <div className="p-6 w-full space-y-5">
       <div>
         <div className="text-[12px] text-[#6B778C] mb-0.5">Administration / Email Configuration</div>
         <h1 className="text-[22px] font-semibold text-[#172B4D] tracking-tight flex items-center gap-2">
-          <Mail size={22} className="text-[#0052CC]" />
+          <Mail size={22} className="text-[#2dbb99]" />
           Email Configuration &amp; Templates
         </h1>
         <p className="text-[13px] text-[#5E6C84] mt-0.5">
@@ -334,7 +334,7 @@ export default function EmailSettingsView({ currentUser }) {
           }}
           className={`px-4 py-2 text-[13.5px] font-medium border-b-2 flex items-center gap-1.5 cursor-pointer ${
             activeTab === 'settings'
-              ? 'border-[#0052CC] text-[#0052CC]'
+              ? 'border-[#2dbb99] text-[#2dbb99]'
               : 'border-transparent text-[#5E6C84] hover:text-[#172B4D]'
           }`}
         >
@@ -349,7 +349,7 @@ export default function EmailSettingsView({ currentUser }) {
           }}
           className={`px-4 py-2 text-[13.5px] font-medium border-b-2 flex items-center gap-1.5 cursor-pointer ${
             activeTab === 'templates'
-              ? 'border-[#0052CC] text-[#0052CC]'
+              ? 'border-[#2dbb99] text-[#2dbb99]'
               : 'border-transparent text-[#5E6C84] hover:text-[#172B4D]'
           }`}
         >
@@ -364,7 +364,7 @@ export default function EmailSettingsView({ currentUser }) {
           }}
           className={`px-4 py-2 text-[13.5px] font-medium border-b-2 flex items-center gap-1.5 cursor-pointer ${
             activeTab === 'notifications'
-              ? 'border-[#0052CC] text-[#0052CC]'
+              ? 'border-[#2dbb99] text-[#2dbb99]'
               : 'border-transparent text-[#5E6C84] hover:text-[#172B4D]'
           }`}
         >
@@ -400,7 +400,7 @@ export default function EmailSettingsView({ currentUser }) {
                   type="checkbox"
                   checked={enabled}
                   onChange={(e) => setEnabled(e.target.checked)}
-                  className="w-4 h-4 accent-[#0052CC]"
+                  className="w-4 h-4 accent-[#2dbb99]"
                 />
                 <span className="text-[13px] font-semibold text-[#172B4D]">
                   {enabled ? 'Enabled' : 'Disabled'}
@@ -505,7 +505,7 @@ export default function EmailSettingsView({ currentUser }) {
                   type="checkbox"
                   checked={smtpSecure}
                   onChange={(e) => setSmtpSecure(e.target.checked)}
-                  className="accent-[#0052CC]"
+                  className="accent-[#2dbb99]"
                 />
                 Use SSL/TLS (port 465)
               </label>
@@ -522,7 +522,7 @@ export default function EmailSettingsView({ currentUser }) {
                     type="checkbox"
                     checked={notifyAssign}
                     onChange={(e) => setNotifyAssign(e.target.checked)}
-                    className="accent-[#0052CC]"
+                    className="accent-[#2dbb99]"
                   />
                   Task assigned
                 </label>
@@ -531,7 +531,7 @@ export default function EmailSettingsView({ currentUser }) {
                     type="checkbox"
                     checked={notifyUpdate}
                     onChange={(e) => setNotifyUpdate(e.target.checked)}
-                    className="accent-[#0052CC]"
+                    className="accent-[#2dbb99]"
                   />
                   Task updated
                 </label>
@@ -540,7 +540,7 @@ export default function EmailSettingsView({ currentUser }) {
                     type="checkbox"
                     checked={notifyComment}
                     onChange={(e) => setNotifyComment(e.target.checked)}
-                    className="accent-[#0052CC]"
+                    className="accent-[#2dbb99]"
                   />
                   New comment
                 </label>
@@ -551,7 +551,7 @@ export default function EmailSettingsView({ currentUser }) {
               <button
                 type="submit"
                 disabled={saving}
-                className="px-4 py-2 rounded-[4px] text-[13px] font-semibold bg-[#0052CC] hover:bg-[#0747A6] text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                className="px-4 py-2 rounded-[4px] text-[13px] font-semibold bg-[#2dbb99] hover:bg-[#1E8A70] text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
               >
                 <Save size={14} />
                 {saving ? 'Saving...' : 'Save Configuration'}
@@ -578,7 +578,7 @@ export default function EmailSettingsView({ currentUser }) {
                 <button
                   type="submit"
                   disabled={testing}
-                  className="px-3.5 h-9 rounded-[4px] text-[13px] font-semibold bg-[#0052CC] hover:bg-[#0747A6] text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  className="px-3.5 h-9 rounded-[4px] text-[13px] font-semibold bg-[#2dbb99] hover:bg-[#1E8A70] text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                 >
                   <Send size={13} />
                   {testing ? 'Sending...' : 'Send'}
@@ -606,7 +606,7 @@ export default function EmailSettingsView({ currentUser }) {
                               ? 'bg-[#E3FCEF] text-[#006644]'
                               : l.status === 'failed'
                               ? 'bg-[#FFEBE6] text-[#BF2600]'
-                              : 'bg-[#DEEBFF] text-[#0747A6]'
+                              : 'bg-[#E6F8F3] text-[#1E8A70]'
                           }`}
                         >
                           {l.status === 'sent' ? (
@@ -647,11 +647,11 @@ export default function EmailSettingsView({ currentUser }) {
                   type="button"
                   onClick={() => selectTemplate(tpl)}
                   className={`w-full px-4 py-3 text-left transition cursor-pointer ${
-                    active ? 'bg-[#E9F2FF] border-l-4 border-[#0052CC]' : 'hover:bg-[#F4F5F7]'
+                    active ? 'bg-[#EBF9F5] border-l-4 border-[#2dbb99]' : 'hover:bg-[#F4F5F7]'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className={`text-[13.5px] font-semibold ${active ? 'text-[#0052CC]' : 'text-[#172B4D]'}`}>
+                    <span className={`text-[13.5px] font-semibold ${active ? 'text-[#2dbb99]' : 'text-[#172B4D]'}`}>
                       {tpl.name}
                     </span>
                     <span
@@ -692,7 +692,7 @@ export default function EmailSettingsView({ currentUser }) {
                           setTemplates((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
                           setSuccess(`"${updated.name}" email ${next ? 'enabled' : 'disabled'}.`);
                         }}
-                        className="w-4 h-4 accent-[#0052CC]"
+                        className="w-4 h-4 accent-[#2dbb99]"
                       />
                       {tplEnabled ? 'Enabled' : 'Disabled'}
                     </label>
@@ -738,7 +738,7 @@ export default function EmailSettingsView({ currentUser }) {
                         key={ph}
                         type="button"
                         onClick={() => setTplBody((prev) => `${prev}${prev.endsWith(' ') || prev.endsWith('\n') || !prev ? '' : ' '}${ph}`)}
-                        className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-[#F4F5F7] hover:bg-[#DEEBFF] text-[#42526E] hover:text-[#0747A6] border border-[#DFE1E6] cursor-pointer transition"
+                        className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-[#F4F5F7] hover:bg-[#E6F8F3] text-[#42526E] hover:text-[#1E8A70] border border-[#DFE1E6] cursor-pointer transition"
                       >
                         {ph}
                       </button>
@@ -750,7 +750,7 @@ export default function EmailSettingsView({ currentUser }) {
                   <button
                     type="submit"
                     disabled={savingTpl}
-                    className="px-4 py-2 rounded-[4px] text-[13px] font-semibold bg-[#0052CC] hover:bg-[#0747A6] text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    className="px-4 py-2 rounded-[4px] text-[13px] font-semibold bg-[#2dbb99] hover:bg-[#1E8A70] text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                   >
                     <Save size={14} />
                     {savingTpl ? 'Saving...' : 'Save Template'}
@@ -791,12 +791,12 @@ export default function EmailSettingsView({ currentUser }) {
                   onClick={() => selectNtfTemplate(tpl)}
                   className={`w-full text-left p-3.5 rounded-[6px] border transition cursor-pointer ${
                     active
-                      ? 'bg-[#E9F2FF] border-[#4C9AFF] text-[#172B4D]'
+                      ? 'bg-[#EBF9F5] border-[#45CCA9] text-[#172B4D]'
                       : 'bg-white border-[#DFE1E6] hover:bg-[#FAFBFC] text-[#42526E]'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className={`text-[13.5px] font-semibold ${active ? 'text-[#0052CC]' : 'text-[#172B4D]'}`}>
+                    <span className={`text-[13.5px] font-semibold ${active ? 'text-[#2dbb99]' : 'text-[#172B4D]'}`}>
                       {tpl.name}
                     </span>
                     <span
@@ -827,7 +827,7 @@ export default function EmailSettingsView({ currentUser }) {
                         type="checkbox"
                         checked={ntfEnabled}
                         onChange={(e) => setNtfEnabled(e.target.checked)}
-                        className="w-4 h-4 accent-[#0052CC]"
+                        className="w-4 h-4 accent-[#2dbb99]"
                       />
                       Enabled
                     </label>
@@ -855,12 +855,12 @@ export default function EmailSettingsView({ currentUser }) {
                     className="w-full p-3 text-[13px] font-mono bg-[#FAFBFC] border border-[#DFE1E6] rounded-[4px]"
                   />
                   <div className="flex flex-wrap gap-1.5 mt-2">
-                    {['{{actor_name}}', '{{issue_key}}', '{{issue_title}}', '{{project_name}}', '{{fields}}', '{{comment_preview}}', '{{time_spent}}'].map((ph) => (
+                    {['{{actor_name}}', '{{issue_key}}', '{{issue_title}}', '{{project_name}}', '{{fields}}', '{{comment_preview}}', '{{time_spent}}', '{{reason}}', '{{branch_name}}'].map((ph) => (
                       <button
                         key={ph}
                         type="button"
                         onClick={() => setNtfMessage((prev) => `${prev}${prev.endsWith(' ') || !prev ? '' : ' '}${ph}`)}
-                        className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-[#F4F5F7] hover:bg-[#DEEBFF] text-[#42526E] hover:text-[#0747A6] border border-[#DFE1E6] cursor-pointer transition"
+                        className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-[#F4F5F7] hover:bg-[#E6F8F3] text-[#42526E] hover:text-[#1E8A70] border border-[#DFE1E6] cursor-pointer transition"
                       >
                         {ph}
                       </button>
@@ -872,7 +872,7 @@ export default function EmailSettingsView({ currentUser }) {
                   <button
                     type="submit"
                     disabled={savingNtf}
-                    className="px-4 py-2 rounded-[4px] text-[13px] font-semibold bg-[#0052CC] hover:bg-[#0747A6] text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    className="px-4 py-2 rounded-[4px] text-[13px] font-semibold bg-[#2dbb99] hover:bg-[#1E8A70] text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                   >
                     <Save size={14} />
                     {savingNtf ? 'Saving...' : 'Save Notification'}
@@ -885,7 +885,7 @@ export default function EmailSettingsView({ currentUser }) {
                   Live Bell Preview
                 </div>
                 <div className="bg-white border border-[#DFE1E6] rounded-[6px] p-3.5 flex items-start gap-3">
-                  <span className="w-8 h-8 rounded-full bg-[#DEEBFF] text-[#0052CC] flex items-center justify-center shrink-0">
+                  <span className="w-8 h-8 rounded-full bg-[#E6F8F3] text-[#2dbb99] flex items-center justify-center shrink-0">
                     <Bell size={15} />
                   </span>
                   <div className="text-[13px] text-[#172B4D]">

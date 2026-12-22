@@ -21,6 +21,8 @@ import {
   Menu,
   GanttChartSquare,
   UserCircle2,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import { api } from '../api/client';
 import { IssueTypeIcon, UserAvatar } from './Icons';
@@ -29,10 +31,14 @@ import { STATUS_MAP, formatDateTime } from '../constants/jira';
 export default function TopNav({
   currentUser,
   onLogout,
+  theme = 'light',
+  onChangeTheme,
   onOpenCreateIssue,
   searchQuery,
   onSearchChange,
   searchResults,
+  users = [],
+  onSelectUser,
   onSelectIssue,
   activeTopSection,
   activeView,
@@ -40,6 +46,7 @@ export default function TopNav({
   notifications = [],
   unreadCount = 0,
   onMarkNotificationRead,
+  onMarkNotificationUnread,
   onMarkAllRead,
 }) {
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -130,7 +137,7 @@ export default function TopNav({
                     }}
                     className={`w-full px-3.5 py-2 text-left text-[13px] cursor-pointer ${
                       activeTopSection === sec
-                        ? 'bg-[#E9F2FF] text-[#0052CC] font-semibold'
+                        ? 'bg-[#EBF9F5] text-[#2dbb99] font-semibold'
                         : 'text-[#172B4D] hover:bg-[#F4F5F7]'
                     }`}
                   >
@@ -147,12 +154,14 @@ export default function TopNav({
           onClick={() => onChangeTopSection('project')}
           className="flex items-center gap-2.5 text-[#172B4D] hover:opacity-85 transition cursor-pointer"
         >
-          <img
-            src="/hnw-logo.png"
-            alt="HNW Logo"
-            className="h-7 w-auto object-contain shrink-0"
-          />
-          <span className="font-bold text-[15px] tracking-tight whitespace-nowrap">HNW Task Tracker</span>
+          <span className="hnw-logo-wrap inline-flex items-center shrink-0">
+            <img
+              src="/hnw-logo.png"
+              alt="HNW Logo"
+              className="h-7 w-auto object-contain shrink-0"
+            />
+          </span>
+          <span className="hidden sm:inline font-bold text-[15px] tracking-tight whitespace-nowrap">HNW Task Tracker</span>
         </button>
 
         {/* Clean Primary Nav */}
@@ -161,7 +170,7 @@ export default function TopNav({
             onClick={() => onChangeTopSection('your-work')}
             className={`px-3 py-1.5 rounded-[5px] transition cursor-pointer flex items-center gap-1.5 ${
               activeTopSection === 'your-work'
-                ? 'bg-[#E9F2FF] text-[#0052CC] font-semibold'
+                ? 'bg-[#EBF9F5] text-[#2dbb99] font-semibold'
                 : 'text-[#42526E] hover:bg-[#F4F5F7]'
             }`}
           >
@@ -172,7 +181,7 @@ export default function TopNav({
             onClick={() => onChangeTopSection('tasks')}
             className={`px-3 py-1.5 rounded-[5px] transition cursor-pointer flex items-center gap-1.5 ${
               activeTopSection === 'tasks'
-                ? 'bg-[#E9F2FF] text-[#0052CC] font-semibold'
+                ? 'bg-[#EBF9F5] text-[#2dbb99] font-semibold'
                 : 'text-[#42526E] hover:bg-[#F4F5F7]'
             }`}
           >
@@ -183,7 +192,7 @@ export default function TopNav({
             onClick={() => onChangeTopSection('project')}
             className={`px-3 py-1.5 rounded-[5px] transition cursor-pointer flex items-center gap-1.5 ${
               activeTopSection === 'project'
-                ? 'bg-[#E9F2FF] text-[#0052CC] font-semibold'
+                ? 'bg-[#EBF9F5] text-[#2dbb99] font-semibold'
                 : 'text-[#42526E] hover:bg-[#F4F5F7]'
             }`}
           >
@@ -194,7 +203,7 @@ export default function TopNav({
             onClick={() => onChangeTopSection('gantt')}
             className={`px-3 py-1.5 rounded-[5px] transition cursor-pointer flex items-center gap-1.5 ${
               activeTopSection === 'gantt'
-                ? 'bg-[#E9F2FF] text-[#0052CC] font-semibold'
+                ? 'bg-[#EBF9F5] text-[#2dbb99] font-semibold'
                 : 'text-[#42526E] hover:bg-[#F4F5F7]'
             }`}
           >
@@ -213,7 +222,7 @@ export default function TopNav({
                 }}
                 className={`px-3 py-1.5 rounded-[5px] transition cursor-pointer flex items-center gap-1.5 ${
                   isAdminSection
-                    ? 'bg-[#E9F2FF] text-[#0052CC] font-semibold'
+                    ? 'bg-[#EBF9F5] text-[#2dbb99] font-semibold'
                     : 'text-[#42526E] hover:bg-[#F4F5F7]'
                 }`}
               >
@@ -234,11 +243,11 @@ export default function TopNav({
                         }}
                         className={`w-full px-3.5 py-2 text-left text-[13px] flex items-center gap-2.5 cursor-pointer ${
                           activeTopSection === 'admin-dashboard'
-                            ? 'bg-[#E9F2FF] text-[#0052CC] font-semibold'
+                            ? 'bg-[#EBF9F5] text-[#2dbb99] font-semibold'
                             : 'text-[#172B4D] hover:bg-[#F4F5F7]'
                         }`}
                       >
-                        <BarChart3 size={15} className="text-[#0052CC]" />
+                        <BarChart3 size={15} className="text-[#2dbb99]" />
                         Teams &amp; Projects Dashboard
                       </button>
                     )}
@@ -251,7 +260,7 @@ export default function TopNav({
                         }}
                         className={`w-full px-3.5 py-2 text-left text-[13px] flex items-center gap-2.5 cursor-pointer ${
                           activeTopSection === 'admin-workload'
-                            ? 'bg-[#E9F2FF] text-[#0052CC] font-semibold'
+                            ? 'bg-[#EBF9F5] text-[#2dbb99] font-semibold'
                             : 'text-[#172B4D] hover:bg-[#F4F5F7]'
                         }`}
                       >
@@ -267,11 +276,11 @@ export default function TopNav({
                       }}
                       className={`w-full px-3.5 py-2 text-left text-[13px] flex items-center gap-2.5 cursor-pointer ${
                         activeTopSection === 'admin-users'
-                          ? 'bg-[#E9F2FF] text-[#0052CC] font-semibold'
+                          ? 'bg-[#EBF9F5] text-[#2dbb99] font-semibold'
                           : 'text-[#172B4D] hover:bg-[#F4F5F7]'
                       }`}
                     >
-                      <ShieldCheck size={15} className="text-[#0052CC]" />
+                      <ShieldCheck size={15} className="text-[#2dbb99]" />
                       {isSuperAdmin ? 'Users, Roles & Teams' : 'Manage My Team'}
                     </button>
 
@@ -299,11 +308,11 @@ export default function TopNav({
                           }}
                           className={`w-full px-3.5 py-2 text-left text-[13px] flex items-center gap-2.5 cursor-pointer ${
                             activeTopSection === 'admin-email'
-                              ? 'bg-[#E9F2FF] text-[#0052CC] font-semibold'
+                              ? 'bg-[#EBF9F5] text-[#2dbb99] font-semibold'
                               : 'text-[#172B4D] hover:bg-[#F4F5F7]'
                           }`}
                         >
-                          <Mail size={15} className="text-[#0052CC]" />
+                          <Mail size={15} className="text-[#2dbb99]" />
                           Email Config &amp; Templates
                         </button>
                         <button
@@ -313,7 +322,7 @@ export default function TopNav({
                           }}
                           className={`w-full px-3.5 py-2 text-left text-[13px] flex items-center gap-2.5 cursor-pointer ${
                             activeTopSection === 'admin-email-logs'
-                              ? 'bg-[#E9F2FF] text-[#0052CC] font-semibold'
+                              ? 'bg-[#EBF9F5] text-[#2dbb99] font-semibold'
                               : 'text-[#172B4D] hover:bg-[#F4F5F7]'
                           }`}
                         >
@@ -332,17 +341,17 @@ export default function TopNav({
         {showCreateButton && (
           <button
             onClick={onOpenCreateIssue}
-            className="bg-[#0052CC] hover:bg-[#0747A6] text-white text-[13px] font-semibold px-3.5 py-1.5 rounded-[5px] flex items-center gap-1.5 shadow-xs transition cursor-pointer"
+            className="bg-[#2dbb99] hover:bg-[#1E8A70] text-white text-[13px] font-semibold px-2.5 sm:px-3.5 py-1.5 rounded-[5px] flex items-center gap-1.5 shadow-xs transition cursor-pointer shrink-0"
           >
             <Plus size={15} strokeWidth={2.5} />
-            Create
+            <span className="hidden sm:inline">Create</span>
           </button>
         )}
       </div>
 
       {/* Right: Search + Notification Bell + Account */}
-      <div className="flex items-center gap-2.5">
-        <div className="relative w-52 sm:w-72">
+      <div className="flex items-center gap-1.5 sm:gap-2.5">
+        <div className="relative w-32 sm:w-56 md:w-72">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#6B778C]" />
           <input
             ref={searchInputRef}
@@ -351,41 +360,94 @@ export default function TopNav({
             onFocus={() => setSearchFocused(true)}
             onBlur={() => setTimeout(() => setSearchFocused(false), 180)}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Search tasks... (/)"
-            className="w-full h-8.5 pl-8.5 pr-3 text-[13px] bg-[#F4F5F7] border border-transparent rounded-[6px] focus:bg-white focus:border-[#4C9AFF] transition"
+            placeholder="Search tasks or users... (/)"
+            className="w-full h-8.5 pl-8.5 pr-3 text-[13px] bg-[#F4F5F7] border border-transparent rounded-[6px] focus:bg-white focus:border-[#45CCA9] transition"
           />
 
-          {searchFocused && searchQuery.trim() && (
-            <div className="absolute left-0 right-0 top-10 bg-white border border-[#DFE1E6] rounded-[8px] shadow-xl max-h-80 overflow-y-auto z-50">
-              <div className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#6B778C] border-b border-[#EBECF0]">
-                Results ({searchResults.length})
+          {searchFocused && searchQuery.trim() && (() => {
+            const q = searchQuery.trim().toLowerCase();
+            const userResults = users
+              .filter(
+                (u) =>
+                  (u.name || '').toLowerCase().includes(q) ||
+                  (u.email || '').toLowerCase().includes(q) ||
+                  (u.role || '').toLowerCase().includes(q)
+              )
+              .slice(0, 6);
+            return (
+              <div className="absolute left-0 right-0 top-10 bg-white border border-[#DFE1E6] rounded-[8px] shadow-xl max-h-96 overflow-y-auto z-50">
+                {userResults.length > 0 && (
+                  <div>
+                    <div className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#6B778C] bg-[#FAFBFC] border-b border-[#EBECF0]">
+                      People ({userResults.length})
+                    </div>
+                    {userResults.map((u) => (
+                      <button
+                        key={u.id}
+                        onMouseDown={() => {
+                          onSelectUser?.(u.id);
+                          setSearchFocused(false);
+                        }}
+                        className="w-full px-3 py-2 text-left hover:bg-[#F4F5F7] flex items-center justify-between gap-2 border-b border-[#EBECF0] cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <UserAvatar user={u} size={24} />
+                          <div className="min-w-0">
+                            <div className="text-[13px] font-medium text-[#172B4D] truncate">{u.name}</div>
+                            <div className="text-[11px] text-[#6B778C] truncate">
+                              {u.role || u.email}
+                            </div>
+                          </div>
+                        </div>
+                        <span className="text-[10.5px] font-semibold px-1.5 py-0.5 rounded bg-[#E6F8F3] text-[#1E8A70] shrink-0">
+                          Profile
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#6B778C] bg-[#FAFBFC] border-b border-[#EBECF0]">
+                  Tasks ({searchResults.length})
+                </div>
+                {searchResults.length === 0 ? (
+                  <div className="px-3 py-4 text-[13px] text-[#6B778C] text-center">No tasks found</div>
+                ) : (
+                  searchResults.map((iss) => {
+                    const st = STATUS_MAP[iss.status] || STATUS_MAP.TODO;
+                    return (
+                      <button
+                        key={iss.id}
+                        onMouseDown={() => onSelectIssue(iss.id)}
+                        className="w-full px-3 py-2 text-left hover:bg-[#F4F5F7] flex items-center justify-between gap-2 border-b border-[#F4F5F7] last:border-b-0 cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <IssueTypeIcon type={iss.type} size={13} />
+                          <span className="font-mono text-[12px] text-[#6B778C] shrink-0">{iss.issue_key}</span>
+                          <span className="text-[13px] text-[#172B4D] truncate">{iss.title}</span>
+                        </div>
+                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${st.bg} ${st.text}`}>
+                          {st.label}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
               </div>
-              {searchResults.length === 0 ? (
-                <div className="px-3 py-4 text-[13px] text-[#6B778C] text-center">No issues found</div>
-              ) : (
-                searchResults.map((iss) => {
-                  const st = STATUS_MAP[iss.status] || STATUS_MAP.TODO;
-                  return (
-                    <button
-                      key={iss.id}
-                      onMouseDown={() => onSelectIssue(iss.id)}
-                      className="w-full px-3 py-2 text-left hover:bg-[#F4F5F7] flex items-center justify-between gap-2 border-b border-[#F4F5F7] last:border-b-0 cursor-pointer"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <IssueTypeIcon type={iss.type} size={13} />
-                        <span className="font-mono text-[12px] text-[#6B778C] shrink-0">{iss.issue_key}</span>
-                        <span className="text-[13px] text-[#172B4D] truncate">{iss.title}</span>
-                      </div>
-                      <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${st.bg} ${st.text}`}>
-                        {st.label}
-                      </span>
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          )}
+            );
+          })()}
         </div>
+
+        {/* Theme Toggle (Light / Dark) */}
+        <button
+          type="button"
+          onClick={() => onChangeTheme?.(theme === 'dark' ? 'light' : 'dark')}
+          className="p-2 rounded-full hover:bg-[#F4F5F7] text-[#42526E] transition cursor-pointer"
+          title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+          aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+        >
+          {theme === 'dark' ? <Sun size={18} className="text-[#E3B341]" /> : <Moon size={18} />}
+        </button>
 
         {/* Notification Bell */}
         <div className="relative">
@@ -417,7 +479,7 @@ export default function TopNav({
                   {unreadCount > 0 && (
                     <button
                       onClick={onMarkAllRead}
-                      className="text-[12px] text-[#0052CC] hover:underline flex items-center gap-1 cursor-pointer"
+                      className="text-[12px] text-[#2dbb99] hover:underline flex items-center gap-1 cursor-pointer"
                     >
                       <CheckCheck size={13} />
                       Mark all read
@@ -432,15 +494,25 @@ export default function TopNav({
                     </div>
                   ) : (
                     notifications.map((n) => (
-                      <button
+                      <div
                         key={n.id}
+                        role="button"
+                        tabIndex={0}
                         onClick={() => {
                           if (!n.is_read) onMarkNotificationRead?.(n.id);
                           setNotifOpen(false);
                           if (n.issue_id) onSelectIssue(n.issue_id);
                         }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            if (!n.is_read) onMarkNotificationRead?.(n.id);
+                            setNotifOpen(false);
+                            if (n.issue_id) onSelectIssue(n.issue_id);
+                          }
+                        }}
                         className={`w-full px-4 py-3 text-left hover:bg-[#F4F5F7] flex items-start gap-2.5 transition cursor-pointer ${
-                          !n.is_read ? 'bg-[#E9F2FF]/60' : 'bg-white'
+                          !n.is_read ? 'bg-[#EBF9F5]/60' : 'bg-white'
                         }`}
                       >
                         <UserAvatar
@@ -457,12 +529,25 @@ export default function TopNav({
                         />
                         <div className="min-w-0 flex-1">
                           <p className="text-[12.5px] text-[#172B4D] leading-snug">{n.message}</p>
-                          <div className="flex items-center gap-2 mt-1">
-                            <span className="text-[11px] text-[#6B778C]">{formatDateTime(n.created_at)}</span>
-                            {!n.is_read && <span className="w-1.5 h-1.5 rounded-full bg-[#0052CC]" />}
+                          <div className="flex items-center justify-between gap-2 mt-1">
+                            <div className="flex items-center gap-2">
+                              <span className="text-[11px] text-[#6B778C]">{formatDateTime(n.created_at)}</span>
+                              {!n.is_read && <span className="w-1.5 h-1.5 rounded-full bg-[#2dbb99]" />}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (n.is_read) onMarkNotificationUnread?.(n.id);
+                                else onMarkNotificationRead?.(n.id);
+                              }}
+                              className="text-[11px] font-medium text-[#2dbb99] hover:underline shrink-0 cursor-pointer"
+                            >
+                              {n.is_read ? 'Mark unread' : 'Mark read'}
+                            </button>
                           </div>
                         </div>
-                      </button>
+                      </div>
                     ))
                   )}
                 </div>
@@ -501,7 +586,7 @@ export default function TopNav({
                     <span
                       className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${
                         isSuperAdmin
-                          ? 'bg-[#DEEBFF] text-[#0747A6]'
+                          ? 'bg-[#E6F8F3] text-[#1E8A70]'
                           : isDirector
                           ? 'bg-[#FFFAE6] text-[#974F0C]'
                           : isVerticalLead
@@ -522,7 +607,7 @@ export default function TopNav({
                   }}
                   className="w-full px-3.5 py-2 text-left text-[13px] text-[#172B4D] hover:bg-[#F4F5F7] flex items-center gap-2 cursor-pointer"
                 >
-                  <UserCircle2 size={14} className="text-[#0052CC]" />
+                  <UserCircle2 size={14} className="text-[#2dbb99]" />
                   Profile &amp; Photo
                 </button>
 
@@ -534,7 +619,7 @@ export default function TopNav({
                     }}
                     className="w-full px-3.5 py-2 text-left text-[13px] text-[#172B4D] hover:bg-[#F4F5F7] flex items-center gap-2 cursor-pointer"
                   >
-                    <ShieldCheck size={14} className="text-[#0052CC]" />
+                    <ShieldCheck size={14} className="text-[#2dbb99]" />
                     {isSuperAdmin ? 'Manage Users & Teams' : 'Manage My Team'}
                   </button>
                 )}
@@ -554,6 +639,38 @@ export default function TopNav({
                   <KeyRound size={14} className="text-[#5E6C84]" />
                   Reset Password
                 </button>
+
+                <div className="px-3.5 py-2 border-t border-b border-[#EBECF0] my-1">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#5E6C84] mb-1.5">
+                    Appearance
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onChangeTheme?.('light')}
+                      className={`px-2.5 py-1.5 rounded-[5px] text-[12px] font-semibold flex items-center justify-center gap-1.5 border transition cursor-pointer ${
+                        theme !== 'dark'
+                          ? 'bg-[#EBF9F5] text-[#2dbb99] border-[#45CCA9]'
+                          : 'bg-[#FAFBFC] text-[#42526E] border-[#DFE1E6] hover:bg-[#F4F5F7]'
+                      }`}
+                    >
+                      <Sun size={13} />
+                      Light
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onChangeTheme?.('dark')}
+                      className={`px-2.5 py-1.5 rounded-[5px] text-[12px] font-semibold flex items-center justify-center gap-1.5 border transition cursor-pointer ${
+                        theme === 'dark'
+                          ? 'bg-[#EBF9F5] text-[#2dbb99] border-[#45CCA9]'
+                          : 'bg-[#FAFBFC] text-[#42526E] border-[#DFE1E6] hover:bg-[#F4F5F7]'
+                      }`}
+                    >
+                      <Moon size={13} />
+                      Dark
+                    </button>
+                  </div>
+                </div>
 
                 <button
                   onClick={() => {
@@ -577,7 +694,7 @@ export default function TopNav({
           <div className="bg-white w-full max-w-md rounded-[8px] shadow-2xl border border-[#DFE1E6]">
             <div className="px-5 py-3.5 border-b border-[#DFE1E6] flex items-center justify-between">
               <h2 className="text-[16px] font-semibold text-[#172B4D] flex items-center gap-2">
-                <KeyRound size={16} className="text-[#0052CC]" />
+                <KeyRound size={16} className="text-[#2dbb99]" />
                 Reset Password
               </h2>
               <button
@@ -676,7 +793,7 @@ export default function TopNav({
                       setPwError(err.message);
                     }
                   }}
-                  className="text-[12px] text-[#0052CC] hover:underline cursor-pointer"
+                  className="text-[12px] text-[#2dbb99] hover:underline cursor-pointer"
                 >
                   Send reset link to my email
                 </button>
@@ -691,7 +808,7 @@ export default function TopNav({
                   <button
                     type="submit"
                     disabled={pwSaving}
-                    className="px-4 py-1.5 rounded-[4px] text-[13px] font-semibold bg-[#0052CC] hover:bg-[#0747A6] text-white cursor-pointer disabled:opacity-60"
+                    className="px-4 py-1.5 rounded-[4px] text-[13px] font-semibold bg-[#2dbb99] hover:bg-[#1E8A70] text-white cursor-pointer disabled:opacity-60"
                   >
                     {pwSaving ? 'Updating...' : 'Update Password'}
                   </button>

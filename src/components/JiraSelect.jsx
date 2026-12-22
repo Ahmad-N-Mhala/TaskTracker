@@ -96,11 +96,11 @@ export default function JiraSelect({
       }
       return (
         <span
-          className="inline-flex items-center gap-1.5 truncate text-[#0052CC] font-medium"
+          className="inline-flex items-center gap-1.5 truncate text-[#2dbb99] font-medium"
           title={selectedOption.map((o) => o.label).join(', ')}
         >
           <span className="truncate">{selectedOption[0].label}</span>
-          <span className="px-1.5 py-0.2 rounded-full bg-[#DEEBFF] text-[#0747A6] text-[10.5px] font-bold shrink-0">
+          <span className="px-1.5 py-0.2 rounded-full bg-[#E6F8F3] text-[#1E8A70] text-[10.5px] font-bold shrink-0">
             +{selectedOption.length - 1}
           </span>
         </span>
@@ -122,7 +122,7 @@ export default function JiraSelect({
           e.stopPropagation();
           if (!disabled) setOpen((v) => !v);
         }}
-        className={`inline-flex items-center justify-between gap-2 text-left rounded-[4px] border border-[#DFE1E6] bg-white hover:border-[#B3D4FF] transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${className}`}
+        className={`inline-flex items-center justify-between gap-2 text-left rounded-[4px] border border-[#DFE1E6] bg-white hover:border-[#A8E6D6] transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${className}`}
       >
         <div className="min-w-0 flex-1 truncate flex items-center gap-1.5">
           {renderTriggerContent()}
@@ -167,7 +167,7 @@ export default function JiraSelect({
                   <button
                     type="button"
                     onClick={() => onChange(options.map((o) => o.value))}
-                    className="text-[#0052CC] hover:underline cursor-pointer"
+                    className="text-[#2dbb99] hover:underline cursor-pointer"
                   >
                     Select all
                   </button>
@@ -205,8 +205,8 @@ export default function JiraSelect({
                         }}
                         className={`w-full px-3 py-2 text-left text-[13px] flex items-center justify-between gap-2 transition cursor-pointer border-l-2 ${
                           isSelected
-                            ? 'bg-[#F4F5F7] border-[#0052CC] font-medium text-[#172B4D]'
-                            : 'border-transparent hover:bg-[#F4F5F7] hover:border-[#0052CC] text-[#172B4D]'
+                            ? 'bg-[#F4F5F7] border-[#2dbb99] font-medium text-[#172B4D]'
+                            : 'border-transparent hover:bg-[#F4F5F7] hover:border-[#2dbb99] text-[#172B4D]'
                         }`}
                       >
                         <div className="min-w-0 flex-1 truncate flex items-center gap-2">
@@ -214,7 +214,7 @@ export default function JiraSelect({
                             <span
                               className={`w-4 h-4 rounded-[3px] border flex items-center justify-center shrink-0 ${
                                 isSelected
-                                  ? 'bg-[#0052CC] border-[#0052CC] text-white'
+                                  ? 'bg-[#2dbb99] border-[#2dbb99] text-white'
                                   : 'bg-white border-[#C1C7D0]'
                               }`}
                             >
@@ -224,7 +224,7 @@ export default function JiraSelect({
                           {opt.render ? opt.render() : <span className="truncate">{opt.label}</span>}
                         </div>
                         {!multiple && isSelected && (
-                          <Check size={13} className="text-[#0052CC] shrink-0" strokeWidth={2.5} />
+                          <Check size={13} className="text-[#2dbb99] shrink-0" strokeWidth={2.5} />
                         )}
                       </button>
                     );

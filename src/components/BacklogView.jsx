@@ -56,25 +56,27 @@ export default function BacklogView({
       >
         <div className="flex items-center gap-2.5 min-w-0 flex-1">
           <IssueTypeIcon type={iss.type} size={13} />
-          <span className="font-mono text-[12px] text-[#5E6C84] shrink-0">{iss.issue_key}</span>
+          <span className="font-mono text-[12px] text-[#5E6C84] shrink-0 w-20">{iss.issue_key}</span>
           <span className="text-[13.5px] text-[#172B4D] truncate font-medium">{iss.title}</span>
         </div>
 
         <div className="flex items-center gap-3 shrink-0" onClick={(e) => e.stopPropagation()}>
-          {due && (
-            <span
-              className={`hidden sm:inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded ${
-                due.variant === 'overdue'
-                  ? 'bg-[#FFEBE6] text-[#BF2600]'
-                  : due.variant === 'soon'
-                  ? 'bg-[#FFFAE6] text-[#974F0C]'
-                  : 'bg-[#F4F5F7] text-[#42526E]'
-              }`}
-            >
-              <Calendar size={10} />
-              {due.label}
-            </span>
-          )}
+          <div className="hidden sm:flex w-[126px] justify-end">
+            {due && (
+              <span
+                className={`inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded whitespace-nowrap ${
+                  due.variant === 'overdue'
+                    ? 'bg-[#FFEBE6] text-[#BF2600]'
+                    : due.variant === 'soon'
+                    ? 'bg-[#FFFAE6] text-[#974F0C]'
+                    : 'bg-[#F4F5F7] text-[#42526E]'
+                }`}
+              >
+                <Calendar size={10} />
+                {due.label}
+              </span>
+            )}
+          </div>
 
           {/* Sprint mover */}
           <JiraSelect
@@ -88,17 +90,21 @@ export default function BacklogView({
             ]}
           />
 
-          <span className={`text-[10.5px] font-bold px-2 py-0.5 rounded ${st.bg} ${st.text}`}>
+          <span className={`w-[100px] text-center text-[10.5px] font-bold px-2 py-0.5 rounded whitespace-nowrap ${st.bg} ${st.text}`}>
             {st.label}
           </span>
 
-          {iss.story_points !== null && iss.story_points !== undefined && (
-            <span className="text-[11px] font-semibold bg-[#EBECF0] text-[#172B4D] px-1.5 py-0.2 rounded-full">
-              {iss.story_points}
-            </span>
-          )}
+          <div className="w-8 flex justify-center">
+            {iss.story_points !== null && iss.story_points !== undefined && (
+              <span className="text-[11px] font-semibold bg-[#EBECF0] text-[#172B4D] px-1.5 py-0.2 rounded-full">
+                {iss.story_points}
+              </span>
+            )}
+          </div>
 
-          <PriorityIcon priority={iss.priority} size={14} />
+          <div className="w-5 flex justify-center">
+            <PriorityIcon priority={iss.priority} size={14} />
+          </div>
           <UserAvatar user={assignee} size={22} />
         </div>
       </div>
@@ -131,14 +137,14 @@ export default function BacklogView({
             {sprint && sprint.status === 'future' && (
               <button
                 onClick={() => onUpdateSprint(sprint.id, { status: 'active' })}
-                className="px-2.5 py-1 rounded-[3px] text-[12px] font-semibold bg-[#0052CC] hover:bg-[#0747A6] text-white flex items-center gap-1 cursor-pointer"
+                className="px-2.5 py-1 rounded-[3px] text-[12px] font-semibold bg-[#2dbb99] hover:bg-[#1E8A70] text-white flex items-center gap-1 cursor-pointer"
               >
                 <Play size={12} />
                 Start sprint
               </button>
             )}
             {sprint && sprint.status === 'active' && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-[#DEEBFF] text-[#0747A6]">
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-[#E6F8F3] text-[#1E8A70]">
                 <CheckCircle2 size={11} />
                 Active
               </span>
@@ -169,7 +175,7 @@ export default function BacklogView({
             {quickTarget === key && (
               <form
                 onSubmit={(e) => handleQuickSubmit(e, sprint?.id || null)}
-                className="bg-white p-2.5 border-t border-[#4C9AFF] flex items-center gap-2"
+                className="bg-white p-2.5 border-t border-[#45CCA9] flex items-center gap-2"
               >
                 <input
                   type="text"
@@ -177,11 +183,11 @@ export default function BacklogView({
                   value={quickTitle}
                   onChange={(e) => setQuickTitle(e.target.value)}
                   placeholder={`Add issue to ${title}...`}
-                  className="flex-1 text-[13px] px-2 py-1 border border-[#DFE1E6] rounded-[3px] focus:border-[#4C9AFF] focus:outline-none"
+                  className="flex-1 text-[13px] px-2 py-1 border border-[#DFE1E6] rounded-[3px] focus:border-[#45CCA9] focus:outline-none"
                 />
                 <button
                   type="submit"
-                  className="px-3 py-1 text-[12px] font-semibold bg-[#0052CC] text-white rounded cursor-pointer"
+                  className="px-3 py-1 text-[12px] font-semibold bg-[#2dbb99] text-white rounded cursor-pointer"
                 >
                   Add
                 </button>
@@ -203,7 +209,7 @@ export default function BacklogView({
   const backlogIssues = topIssues.filter((i) => !i.sprint_id);
 
   return (
-    <div className="p-6 max-w-6xl mx-auto space-y-5">
+    <div className="p-6 w-full space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="text-[12px] text-[#6B778C] mb-0.5">Projects / {project.name} / Backlog</div>
@@ -211,9 +217,9 @@ export default function BacklogView({
         </div>
         <button
           onClick={() => onCreateSprint(project.id)}
-          className="px-3 py-1.5 rounded-[3px] text-[13px] font-medium bg-[#F4F5F7] hover:bg-[#EBECF0] text-[#172B4D] border border-[#DFE1E6] flex items-center gap-1.5 cursor-pointer"
+          className="px-3.5 py-1.5 rounded-[5px] text-[13px] font-semibold bg-[#2dbb99] hover:bg-[#1E8A70] text-white flex items-center gap-1.5 shadow-xs transition cursor-pointer"
         >
-          <Plus size={14} />
+          <Plus size={14} strokeWidth={2.5} />
           Create sprint
         </button>
       </div>

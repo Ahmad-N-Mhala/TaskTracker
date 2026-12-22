@@ -15,6 +15,8 @@ import {
   ExternalLink,
   Link2,
   AlertCircle,
+  ShieldCheck,
+  Undo2,
 } from 'lucide-react';
 import { api } from '../api/client';
 import {
@@ -36,6 +38,7 @@ export default function IssueDetailModal({
   issueId,
   onClose,
   onSelectIssue,
+  onSelectUser,
   allIssues = [],
   users,
   sprints,
@@ -57,6 +60,9 @@ export default function IssueDetailModal({
   const [workDesc, setWorkDesc] = useState('');
   const [workError, setWorkError] = useState('');
   const [patchError, setPatchError] = useState('');
+  const [approvalBusy, setApprovalBusy] = useState(false);
+  const [showReturnBox, setShowReturnBox] = useState(false);
+  const [returnReasonDraft, setReturnReasonDraft] = useState('');
   const [subtaskTitle, setSubtaskTitle] = useState('');
   const [newLabel, setNewLabel] = useState('');
   const [showCreateBranch, setShowCreateBranch] = useState(false);
@@ -190,6 +196,7 @@ export default function IssueDetailModal({
   };
 
   const issue = data?.issue;
+  const userMap = Object.fromEntries((users || []).map((u) => [u.id, u]));
   const projectSprints = issue
     ? sprints.filter((s) => s.project_id === issue.project_id && s.status !== 'closed')
     : [];
@@ -226,7 +233,7 @@ export default function IssueDetailModal({
                       <button
                         type="button"
                         onClick={() => onSelectIssue?.(parentIss.id)}
-                        className="font-mono text-[12px] font-semibold text-[#0052CC] hover:underline shrink-0 cursor-pointer"
+                        className="font-mono text-[12px] font-semibold text-[#2dbb99] hover:underline shrink-0 cursor-pointer"
                         title={`Back to parent ${parentIss.issue_key}`}
                       >
                         {parentIss.issue_key}
@@ -293,6 +300,93 @@ export default function IssueDetailModal({
             </div>
 
             {/* Body */}
+            {issue.status === 'PENDING_APPROVAL' &&
+              ['super_admin', 'director', 'vertical_lead'].includes(currentUser?.system_role) && (
+                <div className="px-6 py-3 bg-[#FFFAE6] border-b border-[#FF991F]/40 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 text-[13px] text-[#974F0C] font-medium">
+                      <ShieldCheck size={16} className="shrink-0" />
+                      <span>This task is awaiting Vertical Lead approval before final completion.</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={approvalBusy}
+                        onClick={async () => {
+                          setApprovalBusy(true);
+                          setPatchError('');
+                          try {
+                            const updated = await api.approveIssue(issue.id);
+                            await load();
+                            onIssueUpdated?.(updated);
+                          } catch (err) {
+                            setPatchError(err.message || 'Failed to approve task');
+                          } finally {
+                            setApprovalBusy(false);
+                          }
+                        }}
+                        className="px-3 py-1 rounded-[4px] text-[12px] font-semibold bg-[#00875A] hover:bg-[#006644] text-white flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                      >
+                        <Check size={13} />
+                        Confirm Completion
+                      </button>
+                      <button
+                        type="button"
+                        disabled={approvalBusy}
+                        onClick={() => {
+                          setShowReturnBox((v) => !v);
+                          setReturnReasonDraft('');
+                        }}
+                        className="px-3 py-1 rounded-[4px] text-[12px] font-semibold bg-[#FFEBE6] text-[#BF2600] border border-[#FF8F73]/60 flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                      >
+                        <Undo2 size={13} />
+                        Return to User
+                      </button>
+                    </div>
+                  </div>
+                  {showReturnBox && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        value={returnReasonDraft}
+                        onChange={(e) => setReturnReasonDraft(e.target.value)}
+                        placeholder="Optional reason for returning..."
+                        className="flex-1 min-w-[200px] h-8 px-2.5 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px]"
+                      />
+                      <button
+                        type="button"
+                        disabled={approvalBusy}
+                        onClick={async () => {
+                          setApprovalBusy(true);
+                          setPatchError('');
+                          try {
+                            const updated = await api.returnIssue(issue.id, returnReasonDraft);
+                            setShowReturnBox(false);
+                            setReturnReasonDraft('');
+                            await load();
+                            onIssueUpdated?.(updated);
+                          } catch (err) {
+                            setPatchError(err.message || 'Failed to return task');
+                          } finally {
+                            setApprovalBusy(false);
+                          }
+                        }}
+                        className="px-3 py-1 rounded-[4px] text-[12px] font-semibold bg-[#DE350B] text-white cursor-pointer disabled:opacity-60"
+                      >
+                        Send Back
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            {issue.return_reason && issue.status !== 'DONE' && (
+              <div className="px-6 py-2.5 bg-[#FFEBE6]/60 border-b border-[#FF8F73]/40 text-[#BF2600] text-[12.5px] flex items-center gap-2">
+                <Undo2 size={14} className="shrink-0" />
+                <span>
+                  <strong>Returned by Lead:</strong> {issue.return_reason}
+                </span>
+              </div>
+            )}
             {patchError && (
               <div
                 role="alert"
@@ -326,12 +420,12 @@ export default function IssueDetailModal({
                         if (e.key === 'Enter') handleSaveTitle();
                         if (e.key === 'Escape') setEditingTitle(false);
                       }}
-                      className="w-full text-[20px] font-semibold text-[#172B4D] px-2.5 py-1.5 border border-[#4C9AFF] rounded-[3px] focus:outline-none"
+                      className="w-full text-[20px] font-semibold text-[#172B4D] px-2.5 py-1.5 border border-[#45CCA9] rounded-[3px] focus:outline-none"
                     />
                     <div className="flex gap-2">
                       <button
                         onClick={handleSaveTitle}
-                        className="px-3 py-1 bg-[#0052CC] text-white text-[12px] font-semibold rounded cursor-pointer"
+                        className="px-3 py-1 bg-[#2dbb99] text-white text-[12px] font-semibold rounded cursor-pointer"
                       >
                         Save
                       </button>
@@ -365,13 +459,13 @@ export default function IssueDetailModal({
                         autoFocus
                         value={descDraft}
                         onChange={(e) => setDescDraft(e.target.value)}
-                        className="w-full p-2.5 text-[13.5px] border border-[#4C9AFF] rounded-[3px] focus:outline-none"
+                        className="w-full p-2.5 text-[13.5px] border border-[#45CCA9] rounded-[3px] focus:outline-none"
                         placeholder="Add a description..."
                       />
                       <div className="flex gap-2">
                         <button
                           onClick={handleSaveDesc}
-                          className="px-3 py-1 bg-[#0052CC] text-white text-[12px] font-semibold rounded cursor-pointer"
+                          className="px-3 py-1 bg-[#2dbb99] text-white text-[12px] font-semibold rounded cursor-pointer"
                         >
                           Save
                         </button>
@@ -436,11 +530,11 @@ export default function IssueDetailModal({
                                 className="flex items-center gap-2 text-left min-w-0 flex-1 cursor-pointer group"
                               >
                                 <IssueTypeIcon type="subtask" size={14} />
-                                <span className="font-mono text-[11.5px] font-medium text-[#5E6C84] group-hover:text-[#0052CC] shrink-0">
+                                <span className="font-mono text-[11.5px] font-medium text-[#5E6C84] group-hover:text-[#2dbb99] shrink-0">
                                   {sub.issue_key}
                                 </span>
                                 <span
-                                  className={`text-[13px] truncate group-hover:text-[#0052CC] ${
+                                  className={`text-[13px] truncate group-hover:text-[#2dbb99] ${
                                     sub.status === 'DONE' ? 'line-through text-[#6B778C]' : 'text-[#172B4D]'
                                   }`}
                                 >
@@ -466,7 +560,7 @@ export default function IssueDetailModal({
                         value={subtaskTitle}
                         onChange={(e) => setSubtaskTitle(e.target.value)}
                         placeholder="Add a subtask..."
-                        className="flex-1 h-8 px-2.5 text-[12.5px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px] focus:bg-white focus:border-[#4C9AFF] focus:outline-none"
+                        className="flex-1 h-8 px-2.5 text-[12.5px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px] focus:bg-white focus:border-[#45CCA9] focus:outline-none"
                       />
                       <button
                         type="submit"
@@ -485,7 +579,7 @@ export default function IssueDetailModal({
                       onClick={() => setActiveTab('comments')}
                       className={`px-3 py-2 text-[13px] font-medium border-b-2 flex items-center gap-1.5 cursor-pointer ${
                         activeTab === 'comments'
-                          ? 'border-[#0052CC] text-[#0052CC]'
+                          ? 'border-[#2dbb99] text-[#2dbb99]'
                           : 'border-transparent text-[#5E6C84] hover:text-[#172B4D]'
                       }`}
                     >
@@ -496,7 +590,7 @@ export default function IssueDetailModal({
                       onClick={() => setActiveTab('history')}
                       className={`px-3 py-2 text-[13px] font-medium border-b-2 flex items-center gap-1.5 cursor-pointer ${
                         activeTab === 'history'
-                          ? 'border-[#0052CC] text-[#0052CC]'
+                          ? 'border-[#2dbb99] text-[#2dbb99]'
                           : 'border-transparent text-[#5E6C84] hover:text-[#172B4D]'
                       }`}
                     >
@@ -507,7 +601,7 @@ export default function IssueDetailModal({
                       onClick={() => setActiveTab('worklog')}
                       className={`px-3 py-2 text-[13px] font-medium border-b-2 flex items-center gap-1.5 cursor-pointer ${
                         activeTab === 'worklog'
-                          ? 'border-[#0052CC] text-[#0052CC]'
+                          ? 'border-[#2dbb99] text-[#2dbb99]'
                           : 'border-transparent text-[#5E6C84] hover:text-[#172B4D]'
                       }`}
                     >
@@ -526,12 +620,12 @@ export default function IssueDetailModal({
                             value={commentBody}
                             onChange={(e) => setCommentBody(e.target.value)}
                             placeholder="Add a comment..."
-                            className="w-full p-2.5 text-[13px] border border-[#DFE1E6] rounded-[3px] focus:border-[#4C9AFF] focus:outline-none"
+                            className="w-full p-2.5 text-[13px] border border-[#DFE1E6] rounded-[3px] focus:border-[#45CCA9] focus:outline-none"
                           />
                           {commentBody.trim() && (
                             <button
                               type="submit"
-                              className="px-3 py-1 bg-[#0052CC] hover:bg-[#0747A6] text-white text-[12.5px] font-semibold rounded-[3px] cursor-pointer"
+                              className="px-3 py-1 bg-[#2dbb99] hover:bg-[#1E8A70] text-white text-[12.5px] font-semibold rounded-[3px] cursor-pointer"
                             >
                               Save
                             </button>
@@ -542,19 +636,30 @@ export default function IssueDetailModal({
                       <div className="space-y-3">
                         {data.comments.map((c) => (
                           <div key={c.id} className="flex items-start gap-2.5">
-                            <UserAvatar
-                              user={{
-                                name: c.author_name,
-                                initials: c.author_initials,
-                                avatar_color: c.author_color,
-                              }}
-                              size={28}
-                            />
+                            <button
+                              type="button"
+                              onClick={() => c.author_id && onSelectUser?.(c.author_id)}
+                              className="shrink-0 cursor-pointer hover:opacity-85"
+                              title={`View ${c.author_name}'s profile`}
+                            >
+                              <UserAvatar
+                                user={{
+                                  name: c.author_name,
+                                  initials: c.author_initials,
+                                  avatar_color: c.author_color,
+                                }}
+                                size={28}
+                              />
+                            </button>
                             <div className="flex-1 bg-[#FAFBFC] border border-[#EBECF0] rounded-[4px] px-3 py-2">
                               <div className="flex items-center justify-between gap-2 mb-1">
-                                <span className="text-[12.5px] font-semibold text-[#172B4D]">
+                                <button
+                                  type="button"
+                                  onClick={() => c.author_id && onSelectUser?.(c.author_id)}
+                                  className="text-[12.5px] font-semibold text-[#172B4D] hover:text-[#2dbb99] hover:underline cursor-pointer"
+                                >
                                   {c.author_name}
-                                </span>
+                                </button>
                                 <span className="text-[11px] text-[#6B778C]">
                                   {formatDateTime(c.created_at)}
                                 </span>
@@ -571,22 +676,33 @@ export default function IssueDetailModal({
                     <div className="space-y-2.5 max-h-72 overflow-y-auto">
                       {data.activity.map((log) => (
                         <div key={log.id} className="flex items-start gap-2.5 text-[12.5px] py-1">
-                          <UserAvatar
-                            user={
-                              log.actor_name
-                                ? {
-                                    name: log.actor_name,
-                                    initials: log.actor_initials,
-                                    avatar_color: log.actor_color,
-                                  }
-                                : null
-                            }
-                            size={22}
-                          />
+                          <button
+                            type="button"
+                            onClick={() => log.actor_id && onSelectUser?.(log.actor_id)}
+                            className="shrink-0 cursor-pointer hover:opacity-85"
+                            title={log.actor_name ? `View ${log.actor_name}'s profile` : undefined}
+                          >
+                            <UserAvatar
+                              user={
+                                log.actor_name
+                                  ? {
+                                      name: log.actor_name,
+                                      initials: log.actor_initials,
+                                      avatar_color: log.actor_color,
+                                    }
+                                  : null
+                              }
+                              size={22}
+                            />
+                          </button>
                           <div>
-                            <span className="font-semibold text-[#172B4D]">
+                            <button
+                              type="button"
+                              onClick={() => log.actor_id && onSelectUser?.(log.actor_id)}
+                              className="font-semibold text-[#172B4D] hover:text-[#2dbb99] hover:underline cursor-pointer"
+                            >
                               {log.actor_name || 'Someone'}
-                            </span>{' '}
+                            </button>{' '}
                             {log.action === 'created' && 'created this issue'}
                             {log.action === 'updated' && (
                               <>
@@ -604,7 +720,7 @@ export default function IssueDetailModal({
                             {log.action === 'created_branch' && (
                               <>
                                 created GitHub branch{' '}
-                                <span className="font-mono font-semibold text-[#0052CC]">{log.new_value}</span> from{' '}
+                                <span className="font-mono font-semibold text-[#2dbb99]">{log.new_value}</span> from{' '}
                                 <span className="font-mono">{log.old_value}</span>
                               </>
                             )}
@@ -638,7 +754,7 @@ export default function IssueDetailModal({
                         </div>
                         <button
                           type="submit"
-                          className="px-3 py-1 bg-[#0052CC] hover:bg-[#0747A6] text-white text-[12px] font-semibold rounded-[3px] cursor-pointer"
+                          className="px-3 py-1 bg-[#2dbb99] hover:bg-[#1E8A70] text-white text-[12px] font-semibold rounded-[3px] cursor-pointer"
                         >
                           Log work
                         </button>
@@ -651,18 +767,32 @@ export default function IssueDetailModal({
                             className="flex items-center justify-between gap-3 px-3 py-2 border border-[#EBECF0] rounded-[3px]"
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
-                              <UserAvatar
-                                user={{
-                                  name: w.author_name,
-                                  initials: w.author_initials,
-                                  avatar_color: w.author_color,
-                                }}
-                                size={22}
-                              />
+                              <button
+                                type="button"
+                                onClick={() => w.author_id && onSelectUser?.(w.author_id)}
+                                className="shrink-0 cursor-pointer hover:opacity-85"
+                                title={`View ${w.author_name}'s profile`}
+                              >
+                                <UserAvatar
+                                  user={{
+                                    name: w.author_name,
+                                    initials: w.author_initials,
+                                    avatar_color: w.author_color,
+                                  }}
+                                  size={22}
+                                />
+                              </button>
                               <div className="min-w-0">
                                 <div className="text-[12.5px] text-[#172B4D]">
-                                  <span className="font-semibold">{w.author_name}</span> logged{' '}
-                                  <span className="font-semibold text-[#0052CC]">{w.time_spent_display}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => w.author_id && onSelectUser?.(w.author_id)}
+                                    className="font-semibold hover:text-[#2dbb99] hover:underline cursor-pointer"
+                                  >
+                                    {w.author_name}
+                                  </button>{' '}
+                                  logged{' '}
+                                  <span className="font-semibold text-[#2dbb99]">{w.time_spent_display}</span>
                                 </div>
                                 {w.description && (
                                   <div className="text-[12px] text-[#5E6C84] truncate">{w.description}</div>
@@ -738,7 +868,7 @@ export default function IssueDetailModal({
                       {currentUser && issue.assignee_id !== currentUser.id && (
                         <button
                           onClick={() => patch({ assignee_id: currentUser.id })}
-                          className="text-[11px] text-[#0052CC] hover:underline cursor-pointer"
+                          className="text-[11px] text-[#2dbb99] hover:underline cursor-pointer"
                         >
                           Me
                         </button>
@@ -816,7 +946,7 @@ export default function IssueDetailModal({
                                 }}
                                 placeholder="0"
                                 title="Participant working hours"
-                                className="w-16 h-6 px-1.5 text-[11.5px] bg-white border border-[#DFE1E6] rounded-[3px] text-right focus:border-[#0052CC] focus:outline-none"
+                                className="w-16 h-6 px-1.5 text-[11.5px] bg-white border border-[#DFE1E6] rounded-[3px] text-right focus:border-[#2dbb99] focus:outline-none"
                               />
                               <span className="text-[11px] text-[#6B778C]">h</span>
                               <button
@@ -1104,12 +1234,12 @@ export default function IssueDetailModal({
                 <div className="border border-[#DFE1E6] rounded-[4px] bg-white p-3 space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-[12.5px] font-semibold text-[#172B4D] flex items-center gap-1.5">
-                      <GitBranch size={14} className="text-[#0052CC]" />
+                      <GitBranch size={14} className="text-[#2dbb99]" />
                       Development
                     </span>
                     <button
                       onClick={() => setShowCreateBranch(true)}
-                      className="text-[12px] font-semibold text-[#0052CC] hover:bg-[#DEEBFF] px-2 py-1 rounded-[3px] flex items-center gap-1 cursor-pointer"
+                      className="text-[12px] font-semibold text-[#2dbb99] hover:bg-[#E6F8F3] px-2 py-1 rounded-[3px] flex items-center gap-1 cursor-pointer"
                     >
                       <Plus size={12} />
                       Create branch
@@ -1132,7 +1262,7 @@ export default function IssueDetailModal({
                               href={b.branch_url}
                               target="_blank"
                               rel="noreferrer"
-                              className="font-mono text-[12px] font-medium text-[#0052CC] hover:underline truncate flex items-center gap-1"
+                              className="font-mono text-[12px] font-medium text-[#2dbb99] hover:underline truncate flex items-center gap-1"
                             >
                               {b.branch_name}
                               <ExternalLink size={10} className="shrink-0" />

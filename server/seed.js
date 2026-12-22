@@ -20,7 +20,7 @@ export function seedIfEmpty() {
   }
 
   const users = [
-    { id: 'u_ahmad', name: 'Ahmad Mhala', email: 'ahmad@acme.dev', initials: 'AM', avatar_color: '#0052CC', role: 'Engineering Lead', system_role: 'super_admin' },
+    { id: 'u_ahmad', name: 'Ahmad Mhala', email: 'ahmad@acme.dev', initials: 'AM', avatar_color: '#2dbb99', role: 'Engineering Lead', system_role: 'super_admin' },
     { id: 'u_sarah', name: 'Sarah Chen', email: 'sarah@acme.dev', initials: 'SC', avatar_color: '#6554C0', role: 'Senior Frontend Engineer', system_role: 'user' },
     { id: 'u_marcus', name: 'Marcus Rivera', email: 'marcus@acme.dev', initials: 'MR', avatar_color: '#00875A', role: 'Backend Engineer', system_role: 'user' },
     { id: 'u_elena', name: 'Elena Rostova', email: 'elena@acme.dev', initials: 'ER', avatar_color: '#FF5630', role: 'Product Designer', system_role: 'user' },
@@ -35,7 +35,7 @@ export function seedIfEmpty() {
   }
 
   const spaces = [
-    { id: 'sp_eng', name: 'Engineering & Platform', key: 'ENG-SPACE', description: 'Core product engineering, API infrastructure, and platform reliability.', color: '#0052CC' },
+    { id: 'sp_eng', name: 'Engineering & Platform', key: 'ENG-SPACE', description: 'Core product engineering, API infrastructure, and platform reliability.', color: '#2dbb99' },
     { id: 'sp_prod', name: 'Product & Design', key: 'PROD-SPACE', description: 'User research, design system, and roadmap initiatives.', color: '#6554C0' },
   ];
   const insertSpace = db.prepare(
@@ -54,7 +54,7 @@ export function seedIfEmpty() {
       description: 'Authentication, billing, and core workspace APIs.',
       lead_id: 'u_ahmad',
       type: 'scrum',
-      avatar_color: '#0052CC',
+      avatar_color: '#2dbb99',
       issue_counter: 9,
       github_repo: 'acme/core-platform',
       github_default_branch: 'main',
@@ -519,7 +519,7 @@ function seedTeams() {
     'team_eng',
     'Engineering Team',
     'Core platform & web application engineers',
-    '#0052CC'
+    '#2dbb99'
   );
   db.prepare('INSERT INTO teams (id, name, description, color) VALUES (?, ?, ?, ?)').run(
     'team_design',
@@ -552,7 +552,7 @@ function seedLabelsAndFields() {
   const lblCount = db.prepare('SELECT COUNT(*) as c FROM project_labels').get().c;
   if (lblCount === 0) {
     const defaults = [
-      { project_id: 'proj_core', name: 'auth', color: '#0052CC' },
+      { project_id: 'proj_core', name: 'auth', color: '#2dbb99' },
       { project_id: 'proj_core', name: 'security', color: '#DE350B' },
       { project_id: 'proj_core', name: 'backend', color: '#00875A' },
       { project_id: 'proj_core', name: 'enterprise', color: '#6554C0' },
@@ -562,7 +562,7 @@ function seedLabelsAndFields() {
       { project_id: 'proj_web', name: 'performance', color: '#00875A' },
       { project_id: 'proj_web', name: 'bug', color: '#BF2600' },
       { project_id: 'proj_ds', name: 'design-system', color: '#6554C0' },
-      { project_id: 'proj_ds', name: 'components', color: '#0052CC' },
+      { project_id: 'proj_ds', name: 'components', color: '#2dbb99' },
       { project_id: 'proj_ds', name: 'tokens', color: '#00875A' },
     ];
     const ins = db.prepare('INSERT OR IGNORE INTO project_labels (id, project_id, name, color) VALUES (?, ?, ?, ?)');

@@ -2,6 +2,7 @@ node_modules/
 dist/
 data/
 server/*.db
+server/.encryption.key
 .DS_Store
 *.log
 .env

@@ -22,12 +22,48 @@ import YourWorkView from './components/YourWorkView';
 import UserManagementView from './components/UserManagementView';
 import ProfileView from './components/ProfileView';
 import IssueDetailModal from './components/IssueDetailModal';
+import UserProfileModal from './components/UserProfileModal';
+import ErrorBoundary from './components/ErrorBoundary';
+import FloatingGreetingWidget from './components/FloatingGreetingWidget';
 import PageLoader, { TopProgressBar } from './components/PageLoader';
 import { CreateIssueModal, CreateProjectModal, CreateSpaceModal } from './components/CreateModals';
 
 export default function App() {
   const [authChecked, setAuthChecked] = useState(false);
   const [currentUser, setCurrentUser] = useState(null);
+  const [theme, setTheme] = useState(() =>
+    localStorage.getItem('hnw_theme') === 'dark' ? 'dark' : 'light'
+  );
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    try {
+      localStorage.setItem('hnw_theme', theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
+
+  const handleChangeTheme = useCallback(
+    async (nextTheme) => {
+      const normalized = nextTheme === 'dark' ? 'dark' : 'light';
+      setTheme(normalized);
+      if (currentUser) {
+        try {
+          const res = await api.updateProfile({ theme: normalized });
+          if (res?.user) {
+            setCurrentUser(res.user);
+            setUsers((prev) =>
+              prev.map((u) => (u.id === res.user.id ? res.user : u))
+            );
+          }
+        } catch {
+          // keep localStorage selection even if network fails
+        }
+      }
+    },
+    [currentUser]
+  );
 
   const [users, setUsers] = useState([]);
   const [spaces, setSpaces] = useState([]);
@@ -45,6 +81,7 @@ export default function App() {
   const [activeView, setActiveView] = useState('board');
   const [activeTopSection, setActiveTopSection] = useState('project');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [routeTransition, setRouteTransition] = useState(false);
   const [dataLoaded, setDataLoaded] = useState(false);
   const [dataRefreshing, setDataRefreshing] = useState(false);
@@ -53,6 +90,7 @@ export default function App() {
     () => new URLSearchParams(window.location.search).get('q') || ''
   );
   const [selectedIssueId, setSelectedIssueId] = useState(null);
+  const [viewingUserId, setViewingUserId] = useState(null);
 
   const buildPagePath = useCallback(
     (section = activeTopSection, proj = activeProject, view = activeView) => {
@@ -143,6 +181,23 @@ export default function App() {
     );
   }, []);
 
+  useEffect(() => {
+    const onUnhandledRejection = (event) => {
+      const msg = event?.reason?.message || (typeof event?.reason === 'string' ? event.reason : null);
+      if (msg) showToast(msg, 'error');
+    };
+    const onWindowError = (event) => {
+      const msg = event?.error?.message || event?.message;
+      if (msg) showToast(msg, 'error');
+    };
+    window.addEventListener('unhandledrejection', onUnhandledRejection);
+    window.addEventListener('error', onWindowError);
+    return () => {
+      window.removeEventListener('unhandledrejection', onUnhandledRejection);
+      window.removeEventListener('error', onWindowError);
+    };
+  }, [showToast]);
+
   const refreshData = useCallback(async () => {
     setDataRefreshing(true);
     try {
@@ -209,8 +264,30 @@ export default function App() {
         const proj = boot.projects.find((p) => p.id === found.project_id);
         if (proj) resolvedProject = proj;
       }
-    } else if (resolvedProject && pathname === '/') {
-      window.history.replaceState({}, '', `/projects/${resolvedProject.key}/board${window.location.search}`);
+    } else if (resolvedProject) {
+      setActiveTopSection('project');
+      setActiveView('board');
+      if (pathname !== `/projects/${resolvedProject.key}/board`) {
+        window.history.replaceState({}, '', `/projects/${resolvedProject.key}/board${window.location.search}`);
+      }
+    } else {
+      setActiveTopSection('tasks');
+      if (pathname !== '/tasks') {
+        window.history.replaceState({}, '', `/tasks${window.location.search}`);
+      }
+    }
+
+    if (projMatch && resolvedProject) {
+      const pKey = decodeURIComponent(projMatch[1]).toUpperCase();
+      const matchedProj = boot.projects.find((p) => p.key.toUpperCase() === pKey);
+      if (!matchedProj) {
+        setActiveTopSection('project');
+        setActiveView('board');
+        window.history.replaceState({}, '', `/projects/${resolvedProject.key}/board${window.location.search}`);
+      }
+    } else if (projMatch && !resolvedProject) {
+      setActiveTopSection('tasks');
+      window.history.replaceState({}, '', `/tasks${window.location.search}`);
     }
 
     setActiveProject((prev) => {
@@ -298,6 +375,9 @@ export default function App() {
         try {
           const res = await api.me();
           setCurrentUser(res.user);
+          if (res.user?.theme === 'dark' || res.user?.theme === 'light') {
+            setTheme(res.user.theme);
+          }
           await refreshData();
         } catch {
           setStoredToken('');
@@ -311,6 +391,13 @@ export default function App() {
 
   const handleAuthenticated = async (user) => {
     setCurrentUser(user);
+    if (user?.theme === 'dark' || user?.theme === 'light') {
+      setTheme(user.theme);
+    }
+    const p = window.location.pathname;
+    if (p === '/' || p === '/login' || p === '/reset-password' || p === '/forgot-password') {
+      window.history.replaceState({}, '', '/');
+    }
     await refreshData();
   };
 
@@ -377,7 +464,11 @@ export default function App() {
       const updated = await api.updateIssue(id, fields);
       await refreshData();
       if (fields.status) {
-        showToast(`${updated.issue_key} moved to ${fields.status.replace('_', ' ')}`);
+        if (updated.status === 'PENDING_APPROVAL' && fields.status === 'DONE') {
+          showToast(`${updated.issue_key} sent to Vertical Lead for approval`);
+        } else {
+          showToast(`${updated.issue_key} moved to ${updated.status.replace(/_/g, ' ')}`);
+        }
       } else {
         showToast(`Updated ${updated.issue_key}`);
       }
@@ -386,35 +477,77 @@ export default function App() {
     }
   };
 
+  const handleApproveIssue = async (id) => {
+    try {
+      const updated = await api.approveIssue(id);
+      await refreshData();
+      showToast(`Confirmed completion of ${updated.issue_key}`);
+    } catch (err) {
+      showToast(err.message || 'Failed to approve task', 'error');
+    }
+  };
+
+  const handleReturnIssue = async (id, reason = '') => {
+    try {
+      const updated = await api.returnIssue(id, reason);
+      await refreshData();
+      showToast(`Returned ${updated.issue_key} for rework`);
+    } catch (err) {
+      showToast(err.message || 'Failed to return task', 'error');
+    }
+  };
+
   const handleCreateProject = async (payload) => {
-    const created = await api.createProject(payload);
-    await refreshData();
-    setActiveProject(created);
-    setActiveTopSection('project');
-    setActiveView('board');
+    try {
+      const created = await api.createProject(payload);
+      await refreshData();
+      setActiveProject(created);
+      setActiveTopSection('project');
+      setActiveView('board');
+    } catch (err) {
+      showToast(err.message || 'Failed to create project', 'error');
+      throw err;
+    }
   };
 
   const handleCreateSpace = async (payload) => {
-    await api.createSpace(payload);
-    await refreshData();
+    try {
+      await api.createSpace(payload);
+      await refreshData();
+    } catch (err) {
+      showToast(err.message || 'Failed to create space', 'error');
+      throw err;
+    }
   };
 
   const handleCreateSprint = async (projectId) => {
-    await api.createSprint(projectId, {});
-    await refreshData();
+    try {
+      await api.createSprint(projectId, {});
+      await refreshData();
+    } catch (err) {
+      showToast(err.message || 'Failed to create sprint', 'error');
+    }
   };
 
   const handleUpdateSprint = async (sprintId, payload) => {
-    await api.updateSprint(sprintId, payload);
-    await refreshData();
+    try {
+      await api.updateSprint(sprintId, payload);
+      await refreshData();
+    } catch (err) {
+      showToast(err.message || 'Failed to update sprint', 'error');
+    }
   };
 
   const handleCompleteSprint = async (sprint) => {
     if (!window.confirm(`Complete "${sprint.name}"? Any unfinished issues will return to the Backlog.`)) {
       return;
     }
-    await api.updateSprint(sprint.id, { status: 'closed' });
-    await refreshData();
+    try {
+      await api.updateSprint(sprint.id, { status: 'closed' });
+      await refreshData();
+    } catch (err) {
+      showToast(err.message || 'Failed to complete sprint', 'error');
+    }
   };
 
   if (!authChecked) {
@@ -422,7 +555,13 @@ export default function App() {
   }
 
   if (!currentUser || window.location.pathname === '/reset-password' || window.location.pathname === '/forgot-password') {
-    return <AuthScreen onAuthenticated={handleAuthenticated} />;
+    return (
+      <AuthScreen
+        onAuthenticated={handleAuthenticated}
+        theme={theme}
+        onChangeTheme={handleChangeTheme}
+      />
+    );
   }
 
   if (!dataLoaded) {
@@ -439,18 +578,27 @@ export default function App() {
         searchQuery={searchQuery}
         onSearchChange={handleSearchChange}
         searchResults={searchResults}
+        users={users}
+        onSelectUser={(uid) => setViewingUserId(uid)}
         onSelectIssue={(id) => {
           openIssue(id);
         }}
         activeTopSection={activeTopSection}
         activeView={activeView}
         onChangeTopSection={(sec) => navigateTo(sec, activeProject, activeView)}
+        theme={theme}
+        onChangeTheme={handleChangeTheme}
         notifications={notifications}
         unreadCount={unreadCount}
         onMarkNotificationRead={async (id) => {
           await api.markNotificationRead(id);
           setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: 1 } : n)));
           setUnreadCount((c) => Math.max(0, c - 1));
+        }}
+        onMarkNotificationUnread={async (id) => {
+          await api.markNotificationUnread(id);
+          setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: 0 } : n)));
+          setUnreadCount((c) => c + 1);
         }}
         onMarkAllRead={async () => {
           await api.markAllNotificationsRead();
@@ -476,10 +624,31 @@ export default function App() {
             onOpenCreateProject={() => setShowCreateProject(true)}
             collapsed={sidebarCollapsed}
             onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
+            mobileOpen={mobileSidebarOpen}
+            onCloseMobile={() => setMobileSidebarOpen(false)}
           />
         )}
 
-        <main className="flex-1 overflow-y-auto bg-white">
+        <main className="flex-1 overflow-y-auto bg-white min-w-0">
+          {activeTopSection === 'project' && activeProject && (
+            <div className="md:hidden px-4 py-2 bg-[#FAFBFC] border-b border-[#DFE1E6] flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setMobileSidebarOpen(true)}
+                className="inline-flex items-center gap-2 text-[13px] font-semibold text-[#172B4D] cursor-pointer"
+              >
+                <span
+                  className="w-6 h-6 rounded-[4px] flex items-center justify-center text-white text-[10px] font-bold shrink-0"
+                  style={{ backgroundColor: activeProject.avatar_color || '#2dbb99' }}
+                >
+                  {activeProject.key.slice(0, 3)}
+                </span>
+                <span className="truncate">{activeProject.name}</span>
+                <span className="text-[11px] font-medium text-[#2dbb99]">({activeView}) ▾</span>
+              </button>
+            </div>
+          )}
+          <ErrorBoundary key={`eb-${activeTopSection}-${activeProject?.id || 'none'}-${activeView}`}>
           <div key={`${activeTopSection}-${activeProject?.id || 'none'}-${activeView}`} className="animate-hnw-fade-in">
           {activeTopSection === 'admin-dashboard' ? (
             <AdminDashboardView
@@ -513,10 +682,14 @@ export default function App() {
             <MyTasksView
               currentUser={currentUser}
               projects={projects}
+              teams={teams}
+              users={users}
               projectLabels={projectLabels}
               allIssues={allIssues}
               onSelectIssue={openIssue}
               onUpdateIssue={handleUpdateIssue}
+              onApproveIssue={handleApproveIssue}
+              onReturnIssue={handleReturnIssue}
             />
           ) : activeTopSection === 'gantt' ? (
             <GanttChartView
@@ -530,6 +703,8 @@ export default function App() {
           ) : activeTopSection === 'profile' ? (
             <ProfileView
               currentUser={currentUser}
+              theme={theme}
+              onChangeTheme={handleChangeTheme}
               onProfileUpdated={(updatedUser) => {
                 setCurrentUser(updatedUser);
                 setUsers((prev) =>
@@ -632,14 +807,21 @@ export default function App() {
             </>
           )}
           </div>
+          </ErrorBoundary>
         </main>
       </div>
 
       {/* Modals */}
-      <IssueDetailModal
+      <ErrorBoundary
+        key={`modal-${selectedIssueId || 'none'}`}
+        title="Could not display task details"
+        onReset={() => openIssue(null)}
+      >
+        <IssueDetailModal
         issueId={selectedIssueId}
         onClose={() => openIssue(null)}
         onSelectIssue={openIssue}
+        onSelectUser={(uid) => setViewingUserId(uid)}
         allIssues={allIssues}
         users={users}
         sprints={sprints}
@@ -649,6 +831,7 @@ export default function App() {
         onIssueUpdated={refreshData}
         onIssueDeleted={refreshData}
       />
+      </ErrorBoundary>
 
       <CreateIssueModal
         open={showCreateIssue}
@@ -678,6 +861,33 @@ export default function App() {
         onCreated={handleCreateSpace}
       />
 
+      <UserProfileModal
+        userId={viewingUserId}
+        onClose={() => setViewingUserId(null)}
+        onSelectUser={(uid) => setViewingUserId(uid)}
+      />
+
+      <FloatingGreetingWidget
+        currentUser={currentUser}
+        notifications={notifications}
+        onSelectIssue={(id) => openIssue(id)}
+        onMarkNotificationRead={async (id) => {
+          await api.markNotificationRead(id);
+          setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: 1 } : n)));
+          setUnreadCount((c) => Math.max(0, c - 1));
+        }}
+        onMarkNotificationUnread={async (id) => {
+          await api.markNotificationUnread(id);
+          setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: 0 } : n)));
+          setUnreadCount((c) => c + 1);
+        }}
+        onMarkAllRead={async () => {
+          await api.markAllNotificationsRead();
+          setNotifications((prev) => prev.map((n) => ({ ...n, is_read: 1 })));
+          setUnreadCount(0);
+        }}
+      />
+
       {toast && toast.variant === 'error' && (
         <div
           role="alert"
@@ -702,7 +912,7 @@ export default function App() {
         </div>
       )}
       {toast && toast.variant !== 'error' && (
-        <div className="fixed bottom-5 right-5 z-[70] text-[13px] font-medium px-4 py-2.5 rounded-[6px] shadow-xl border flex items-center gap-2 bg-[#172B4D] text-white border-[#253858]">
+        <div className="fixed bottom-24 right-5 z-[70] text-[13px] font-medium px-4 py-2.5 rounded-[6px] shadow-xl border flex items-center gap-2 bg-[#172B4D] text-white border-[#253858]">
           <span className="w-2 h-2 rounded-full bg-[#36B37E]" />
           <span>{typeof toast === 'string' ? toast : toast.msg}</span>
         </div>

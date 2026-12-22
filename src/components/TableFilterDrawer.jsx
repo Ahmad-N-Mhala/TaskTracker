@@ -8,14 +8,14 @@ export function FilterButton({ activeCount = 0, onClick }) {
       onClick={onClick}
       className={`h-8 px-3 rounded-[4px] text-[12.5px] font-medium border flex items-center gap-1.5 transition cursor-pointer ${
         activeCount > 0
-          ? 'bg-[#E9F2FF] text-[#0052CC] border-[#B3D4FF]'
+          ? 'bg-[#EBF9F5] text-[#2dbb99] border-[#A8E6D6]'
           : 'bg-white text-[#42526E] border-[#DFE1E6] hover:bg-[#F4F5F7]'
       }`}
     >
       <SlidersHorizontal size={13} />
       <span>Filters</span>
       {activeCount > 0 && (
-        <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#0052CC] text-white text-[10.5px] font-bold flex items-center justify-center">
+        <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#2dbb99] text-white text-[10.5px] font-bold flex items-center justify-center">
           {activeCount}
         </span>
       )}
@@ -54,10 +54,10 @@ export default function TableFilterDrawer({
       <aside className="relative z-10 w-80 sm:w-96 max-w-full h-full bg-white border-l border-[#DFE1E6] shadow-2xl flex flex-col">
         <div className="px-5 py-4 border-b border-[#DFE1E6] flex items-center justify-between bg-[#FAFBFC]">
           <div className="flex items-center gap-2">
-            <SlidersHorizontal size={16} className="text-[#0052CC]" />
+            <SlidersHorizontal size={16} className="text-[#2dbb99]" />
             <h3 className="text-[15px] font-semibold text-[#172B4D]">{title}</h3>
             {activeCount > 0 && (
-              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#E9F2FF] text-[#0747A6]">
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#EBF9F5] text-[#1E8A70]">
                 {activeCount} active
               </span>
             )}
@@ -85,7 +85,7 @@ export default function TableFilterDrawer({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-1.5 rounded-[4px] text-[13px] font-semibold bg-[#0052CC] hover:bg-[#0747A6] text-white cursor-pointer"
+            className="px-4 py-1.5 rounded-[4px] text-[13px] font-semibold bg-[#2dbb99] hover:bg-[#1E8A70] text-white cursor-pointer"
           >
             Apply
           </button>

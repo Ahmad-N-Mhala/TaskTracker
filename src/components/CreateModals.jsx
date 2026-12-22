@@ -175,7 +175,7 @@ export function CreateIssueModal({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="What needs to be done?"
-              className="w-full h-9 px-3 text-[13.5px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px] focus:bg-white focus:border-[#4C9AFF] focus:outline-none"
+              className="w-full h-9 px-3 text-[13.5px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px] focus:bg-white focus:border-[#45CCA9] focus:outline-none"
             />
           </div>
 
@@ -186,7 +186,7 @@ export function CreateIssueModal({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Add acceptance criteria, context, or steps to reproduce..."
-              className="w-full p-3 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px] focus:bg-white focus:border-[#4C9AFF] focus:outline-none"
+              className="w-full p-3 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px] focus:bg-white focus:border-[#45CCA9] focus:outline-none"
             />
           </div>
 
@@ -242,7 +242,7 @@ export function CreateIssueModal({
                 type="date"
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
-                className="w-full h-9 px-2.5 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px] focus:bg-white focus:border-[#4C9AFF] focus:outline-none"
+                className="w-full h-9 px-2.5 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px] focus:bg-white focus:border-[#45CCA9] focus:outline-none"
               />
             </div>
           </div>
@@ -255,7 +255,7 @@ export function CreateIssueModal({
                   <button
                     type="button"
                     onClick={() => setAssigneeId(currentUser.id)}
-                    className="text-[11px] font-medium text-[#0052CC] hover:underline cursor-pointer"
+                    className="text-[11px] font-medium text-[#2dbb99] hover:underline cursor-pointer"
                   >
                     Assign to me
                   </button>
@@ -335,7 +335,7 @@ export function CreateIssueModal({
                   );
                 }}
                 placeholder="e.g. 4.5"
-                className={`w-full h-9 px-2.5 text-[13px] bg-[#FAFBFC] border rounded-[3px] focus:bg-white focus:border-[#4C9AFF] focus:outline-none ${
+                className={`w-full h-9 px-2.5 text-[13px] bg-[#FAFBFC] border rounded-[3px] focus:bg-white focus:border-[#45CCA9] focus:outline-none ${
                   error && error.toLowerCase().includes('working hours')
                     ? 'border-[#DE350B] ring-1 ring-[#DE350B]'
                     : 'border-[#DFE1E6]'
@@ -352,7 +352,7 @@ export function CreateIssueModal({
                 value={storyPoints}
                 onChange={(e) => setStoryPoints(e.target.value)}
                 placeholder="e.g. 3"
-                className="w-full h-9 px-2.5 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px] focus:bg-white focus:border-[#4C9AFF] focus:outline-none"
+                className="w-full h-9 px-2.5 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px] focus:bg-white focus:border-[#45CCA9] focus:outline-none"
               />
             </div>
           </div>
@@ -430,7 +430,7 @@ export function CreateIssueModal({
                               );
                             }}
                             placeholder="0"
-                            className="w-20 h-7 px-2 text-[12px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px] focus:bg-white focus:border-[#0052CC] focus:outline-none text-right"
+                            className="w-20 h-7 px-2 text-[12px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px] focus:bg-white focus:border-[#2dbb99] focus:outline-none text-right"
                           />
                           <span className="text-[11.5px] text-[#5E6C84]">hrs</span>
                         </div>
@@ -534,7 +534,7 @@ export function CreateIssueModal({
             <button
               type="submit"
               disabled={saving}
-              className="px-4 py-1.5 rounded-[4px] text-[13px] font-semibold bg-[#0052CC] hover:bg-[#0747A6] text-white disabled:opacity-60 cursor-pointer"
+              className="px-4 py-1.5 rounded-[4px] text-[13px] font-semibold bg-[#2dbb99] hover:bg-[#1E8A70] text-white disabled:opacity-60 cursor-pointer"
             >
               {saving ? 'Creating...' : 'Create'}
             </button>
@@ -545,7 +545,7 @@ export function CreateIssueModal({
   );
 }
 
-const COLORS = ['#0052CC', '#00875A', '#6554C0', '#FF5630', '#FF991F', '#00B8D9'];
+const COLORS = ['#2dbb99', '#00875A', '#6554C0', '#FF5630', '#FF991F', '#00B8D9'];
 
 export function CreateProjectModal({ open, onClose, spaces = [], teams = [], users, onCreated }) {
   const [selectedTeamIds, setSelectedTeamIds] = useState([]);
@@ -554,7 +554,7 @@ export function CreateProjectModal({ open, onClose, spaces = [], teams = [], use
   const [type, setType] = useState('scrum');
   const [leadId, setLeadId] = useState(users[0]?.id || '');
   const [description, setDescription] = useState('');
-  const [color, setColor] = useState('#0052CC');
+  const [color, setColor] = useState('#2dbb99');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -685,7 +685,7 @@ export function CreateProjectModal({ open, onClose, spaces = [], teams = [], use
                   type="button"
                   onClick={() => setColor(c)}
                   className={`w-6 h-6 rounded-full cursor-pointer ${
-                    color === c ? 'ring-2 ring-offset-2 ring-[#0052CC]' : ''
+                    color === c ? 'ring-2 ring-offset-2 ring-[#2dbb99]' : ''
                   }`}
                   style={{ backgroundColor: c }}
                 />
@@ -714,7 +714,7 @@ export function CreateProjectModal({ open, onClose, spaces = [], teams = [], use
             <button
               type="submit"
               disabled={saving}
-              className="px-4 py-1.5 rounded-[3px] text-[13px] font-semibold bg-[#0052CC] hover:bg-[#0747A6] text-white cursor-pointer"
+              className="px-4 py-1.5 rounded-[3px] text-[13px] font-semibold bg-[#2dbb99] hover:bg-[#1E8A70] text-white cursor-pointer"
             >
               {saving ? 'Creating...' : 'Create project'}
             </button>
@@ -729,7 +729,7 @@ export function CreateSpaceModal({ open, onClose, onCreated }) {
   const [name, setName] = useState('');
   const [key, setKey] = useState('');
   const [description, setDescription] = useState('');
-  const [color, setColor] = useState('#0052CC');
+  const [color, setColor] = useState('#2dbb99');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -800,7 +800,7 @@ export function CreateSpaceModal({ open, onClose, onCreated }) {
                   type="button"
                   onClick={() => setColor(c)}
                   className={`w-6 h-6 rounded-full cursor-pointer ${
-                    color === c ? 'ring-2 ring-offset-2 ring-[#0052CC]' : ''
+                    color === c ? 'ring-2 ring-offset-2 ring-[#2dbb99]' : ''
                   }`}
                   style={{ backgroundColor: c }}
                 />
@@ -827,7 +827,7 @@ export function CreateSpaceModal({ open, onClose, onCreated }) {
             <button
               type="submit"
               disabled={saving}
-              className="px-4 py-1.5 rounded-[3px] text-[13px] font-semibold bg-[#0052CC] hover:bg-[#0747A6] text-white cursor-pointer"
+              className="px-4 py-1.5 rounded-[3px] text-[13px] font-semibold bg-[#2dbb99] hover:bg-[#1E8A70] text-white cursor-pointer"
             >
               {saving ? 'Creating...' : 'Create space'}
             </button>

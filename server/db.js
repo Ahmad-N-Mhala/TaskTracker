@@ -26,6 +26,8 @@ db.exec(`
     initials TEXT NOT NULL,
     avatar_color TEXT NOT NULL,
     avatar_url TEXT DEFAULT '',
+    phone TEXT DEFAULT '',
+    theme TEXT NOT NULL DEFAULT 'light',
     role TEXT NOT NULL DEFAULT 'Developer',
     system_role TEXT NOT NULL DEFAULT 'user',
     password_hash TEXT NOT NULL DEFAULT '',
@@ -45,7 +47,7 @@ db.exec(`
     name TEXT NOT NULL,
     key TEXT NOT NULL UNIQUE,
     description TEXT DEFAULT '',
-    color TEXT NOT NULL DEFAULT '#0052CC',
+    color TEXT NOT NULL DEFAULT '#2dbb99',
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
@@ -57,7 +59,7 @@ db.exec(`
     description TEXT DEFAULT '',
     lead_id TEXT REFERENCES users(id),
     type TEXT NOT NULL DEFAULT 'scrum',
-    avatar_color TEXT NOT NULL DEFAULT '#0052CC',
+    avatar_color TEXT NOT NULL DEFAULT '#2dbb99',
     issue_counter INTEGER NOT NULL DEFAULT 0,
     github_repo TEXT DEFAULT '',
     github_default_branch TEXT DEFAULT 'main',
@@ -164,7 +166,7 @@ db.exec(`
     id TEXT PRIMARY KEY,
     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
-    color TEXT NOT NULL DEFAULT '#0052CC',
+    color TEXT NOT NULL DEFAULT '#2dbb99',
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     UNIQUE(project_id, name)
   );
@@ -183,8 +185,9 @@ db.exec(`
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL UNIQUE,
     description TEXT DEFAULT '',
-    color TEXT NOT NULL DEFAULT '#0052CC',
+    color TEXT NOT NULL DEFAULT '#2dbb99',
     vertical_lead_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    require_lead_approval INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
@@ -286,6 +289,8 @@ ensureColumn('users', 'password_hash', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('users', 'is_active', 'INTEGER NOT NULL DEFAULT 1');
 ensureColumn('users', 'created_at', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('users', 'avatar_url', "TEXT DEFAULT ''");
+ensureColumn('users', 'phone', "TEXT DEFAULT ''");
+ensureColumn('users', 'theme', "TEXT NOT NULL DEFAULT 'light'");
 
 ensureColumn('projects', 'github_repo', "TEXT DEFAULT ''");
 ensureColumn('projects', 'github_default_branch', "TEXT DEFAULT 'main'");
@@ -296,6 +301,10 @@ ensureColumn('issues', 'deleted_at', 'TEXT');
 ensureColumn('issues', 'deleted_by', 'TEXT');
 ensureColumn('email_templates', 'enabled', 'INTEGER NOT NULL DEFAULT 1');
 ensureColumn('teams', 'vertical_lead_id', 'TEXT');
+ensureColumn('teams', 'require_lead_approval', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('issues', 'approval_requested_by', 'TEXT');
+ensureColumn('issues', 'approval_team_id', 'TEXT');
+ensureColumn('issues', 'return_reason', "TEXT DEFAULT ''");
 db.exec("UPDATE users SET system_role = 'vertical_lead' WHERE system_role = 'project_manager'");
 
 export function uid(prefix = 'id') {

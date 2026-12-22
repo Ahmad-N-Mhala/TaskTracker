@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   UserCircle2,
   Camera,
@@ -8,13 +8,20 @@ import {
   CheckCircle2,
   AlertCircle,
   Mail,
+  Phone,
   Briefcase,
   Shield,
+  Sun,
+  Moon,
+  Palette,
+  GitBranch,
+  ArrowRight,
 } from 'lucide-react';
 import { api } from '../api/client';
 import { UserAvatar } from './Icons';
+import UserProfileModal from './UserProfileModal';
 
-const AVATAR_COLORS = ['#0052CC', '#6554C0', '#00875A', '#FF5630', '#FF991F', '#00B8D9', '#42526E'];
+const AVATAR_COLORS = ['#2dbb99', '#6554C0', '#00875A', '#FF5630', '#FF991F', '#00B8D9', '#42526E'];
 
 function resizeImageToDataUrl(file, maxSize = 256) {
   return new Promise((resolve, reject) => {
@@ -40,13 +47,21 @@ function resizeImageToDataUrl(file, maxSize = 256) {
   });
 }
 
-export default function ProfileView({ currentUser, onProfileUpdated }) {
+export default function ProfileView({ currentUser, theme = 'light', onChangeTheme, onProfileUpdated }) {
   const fileInputRef = useRef(null);
 
   const [name, setName] = useState(currentUser?.name || '');
   const [role, setRole] = useState(currentUser?.role || '');
-  const [avatarColor, setAvatarColor] = useState(currentUser?.avatar_color || '#0052CC');
+  const [phone, setPhone] = useState(currentUser?.phone || '');
+  const [avatarColor, setAvatarColor] = useState(currentUser?.avatar_color || '#2dbb99');
   const [avatarUrl, setAvatarUrl] = useState(currentUser?.avatar_url || '');
+  const [orgData, setOrgData] = useState(null);
+  const [viewingUserId, setViewingUserId] = useState(null);
+
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    api.getUserProfile(currentUser.id).then(setOrgData).catch(() => {});
+  }, [currentUser?.id]);
 
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileMsg, setProfileMsg] = useState('');
@@ -127,6 +142,7 @@ export default function ProfileView({ currentUser, onProfileUpdated }) {
       const res = await api.updateProfile({
         name: name.trim(),
         role: role.trim() || 'Member',
+        phone: phone.trim(),
         avatar_color: avatarColor,
         avatar_url: avatarUrl,
       });
@@ -170,7 +186,7 @@ export default function ProfileView({ currentUser, onProfileUpdated }) {
 
   const roleBadge =
     currentUser?.system_role === 'super_admin'
-      ? { label: 'Super Admin', cls: 'bg-[#DEEBFF] text-[#0747A6]' }
+      ? { label: 'Super Admin', cls: 'bg-[#E6F8F3] text-[#1E8A70]' }
       : currentUser?.system_role === 'director'
       ? { label: 'Director', cls: 'bg-[#FFFAE6] text-[#974F0C]' }
       : currentUser?.system_role === 'vertical_lead'
@@ -178,11 +194,11 @@ export default function ProfileView({ currentUser, onProfileUpdated }) {
       : { label: 'User', cls: 'bg-[#EBECF0] text-[#42526E]' };
 
   return (
-    <div className="p-6 max-w-4xl mx-auto space-y-6">
+    <div className="p-6 w-full space-y-6">
       <div>
         <div className="text-[12px] text-[#6B778C] mb-0.5">Account / Profile</div>
         <h1 className="text-[22px] font-semibold text-[#172B4D] tracking-tight flex items-center gap-2">
-          <UserCircle2 size={22} className="text-[#0052CC]" />
+          <UserCircle2 size={22} className="text-[#2dbb99]" />
           My Profile
         </h1>
         <p className="text-[13px] text-[#5E6C84] mt-0.5">
@@ -200,7 +216,7 @@ export default function ProfileView({ currentUser, onProfileUpdated }) {
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 title="Upload profile photo"
-                className="absolute bottom-0 right-0 w-7 h-7 rounded-full bg-[#0052CC] hover:bg-[#0747A6] text-white flex items-center justify-center shadow-md ring-2 ring-white cursor-pointer transition"
+                className="absolute bottom-0 right-0 w-7 h-7 rounded-full bg-[#2dbb99] hover:bg-[#1E8A70] text-white flex items-center justify-center shadow-md ring-2 ring-white cursor-pointer transition"
               >
                 <Camera size={13} />
               </button>
@@ -228,7 +244,7 @@ export default function ProfileView({ currentUser, onProfileUpdated }) {
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="px-3.5 py-2 rounded-[4px] text-[13px] font-semibold bg-[#0052CC] hover:bg-[#0747A6] text-white flex items-center gap-1.5 cursor-pointer"
+              className="px-3.5 py-2 rounded-[4px] text-[13px] font-semibold bg-[#2dbb99] hover:bg-[#1E8A70] text-white flex items-center gap-1.5 cursor-pointer"
             >
               <Camera size={14} />
               {avatarUrl ? 'Change Photo' : 'Upload Photo'}
@@ -268,7 +284,7 @@ export default function ProfileView({ currentUser, onProfileUpdated }) {
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="w-full h-9 px-3 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[4px] focus:bg-white focus:border-[#0052CC] focus:outline-none"
+                className="w-full h-9 px-3 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[4px] focus:bg-white focus:border-[#2dbb99] focus:outline-none"
               />
             </div>
 
@@ -283,7 +299,7 @@ export default function ProfileView({ currentUser, onProfileUpdated }) {
                 value={role}
                 onChange={(e) => setRole(e.target.value)}
                 placeholder="e.g. Frontend Engineer"
-                className="w-full h-9 px-3 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[4px] focus:bg-white focus:border-[#0052CC] focus:outline-none"
+                className="w-full h-9 px-3 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[4px] focus:bg-white focus:border-[#2dbb99] focus:outline-none"
               />
             </div>
 
@@ -304,6 +320,21 @@ export default function ProfileView({ currentUser, onProfileUpdated }) {
             <div>
               <label className="block text-[12px] font-semibold text-[#42526E] mb-1">
                 <span className="inline-flex items-center gap-1">
+                  <Phone size={12} /> Phone Number
+                </span>
+              </label>
+              <input
+                type="text"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="e.g. +971 50 123 4567"
+                className="w-full h-9 px-3 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[4px] focus:bg-white focus:border-[#2dbb99] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[12px] font-semibold text-[#42526E] mb-1">
+                <span className="inline-flex items-center gap-1">
                   <Shield size={12} /> Fallback Avatar Color
                 </span>
               </label>
@@ -314,7 +345,7 @@ export default function ProfileView({ currentUser, onProfileUpdated }) {
                     type="button"
                     onClick={() => setAvatarColor(c)}
                     className={`w-6 h-6 rounded-full cursor-pointer transition ${
-                      avatarColor === c ? 'ring-2 ring-offset-2 ring-[#0052CC]' : 'opacity-80 hover:opacity-100'
+                      avatarColor === c ? 'ring-2 ring-offset-2 ring-[#2dbb99]' : 'opacity-80 hover:opacity-100'
                     }`}
                     style={{ backgroundColor: c }}
                     title={c}
@@ -328,7 +359,7 @@ export default function ProfileView({ currentUser, onProfileUpdated }) {
             <button
               type="submit"
               disabled={savingProfile}
-              className="px-4 py-2 rounded-[4px] text-[13px] font-semibold bg-[#0052CC] hover:bg-[#0747A6] text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              className="px-4 py-2 rounded-[4px] text-[13px] font-semibold bg-[#2dbb99] hover:bg-[#1E8A70] text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
             >
               <Save size={14} />
               {savingProfile ? 'Saving...' : 'Save Profile'}
@@ -337,10 +368,146 @@ export default function ProfileView({ currentUser, onProfileUpdated }) {
         </form>
       </div>
 
+      {/* Reporting Hierarchy Card */}
+      <div className="bg-white border border-[#DFE1E6] rounded-[8px] overflow-hidden">
+        <div className="px-6 py-4 bg-[#FAFBFC] border-b border-[#EBECF0] flex items-center gap-2">
+          <GitBranch size={16} className="text-[#2dbb99]" />
+          <h3 className="text-[15px] font-semibold text-[#172B4D]">Reporting Hierarchy</h3>
+        </div>
+        <div className="p-6 space-y-3">
+          {!orgData || orgData.teams.length === 0 ? (
+            <div className="text-[13px] text-[#6B778C]">
+              {currentUser?.system_role === 'super_admin'
+                ? 'Super Admin oversees all teams and directors across the organization.'
+                : 'You are not currently assigned to any team.'}
+            </div>
+          ) : (
+            orgData.teams.map((t) => (
+              <div key={t.id} className="p-4 rounded-[6px] bg-[#FAFBFC] border border-[#DFE1E6] space-y-2.5">
+                <div className="flex items-center gap-2">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: t.color || '#2dbb99' }}
+                  />
+                  <span className="text-[13.5px] font-semibold text-[#172B4D]">{t.name}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#E6F8F3] text-[#1E8A70] font-semibold">
+                    <UserAvatar user={currentUser} size={18} />
+                    <span>{currentUser?.name}</span>
+                  </span>
+
+                  {currentUser?.system_role === 'user' && (
+                    <>
+                      <ArrowRight size={14} className="text-[#6B778C]" />
+                      {t.vertical_lead ? (
+                        <button
+                          type="button"
+                          onClick={() => setViewingUserId(t.vertical_lead.id)}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#EAE6FF] text-[#403294] font-semibold hover:opacity-85 cursor-pointer"
+                        >
+                          <UserAvatar user={t.vertical_lead} size={18} />
+                          <span>{t.vertical_lead.name}</span>
+                          <span className="text-[10px] opacity-80">(Vertical Lead)</span>
+                        </button>
+                      ) : (
+                        <span className="px-2.5 py-1 rounded-full bg-[#EBECF0] text-[#6B778C]">
+                          No Vertical Lead assigned
+                        </span>
+                      )}
+                    </>
+                  )}
+
+                  {currentUser?.system_role !== 'director' && currentUser?.system_role !== 'super_admin' && (
+                    <>
+                      <ArrowRight size={14} className="text-[#6B778C]" />
+                      {t.directors.length > 0 ? (
+                        t.directors.map((d) => (
+                          <button
+                            key={d.id}
+                            type="button"
+                            onClick={() => setViewingUserId(d.id)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#FFFAE6] text-[#974F0C] font-semibold hover:opacity-85 cursor-pointer"
+                          >
+                            <UserAvatar user={d} size={18} />
+                            <span>{d.name}</span>
+                            <span className="text-[10px] opacity-80">(Director)</span>
+                          </button>
+                        ))
+                      ) : (
+                        <span className="px-2.5 py-1 rounded-full bg-[#EBECF0] text-[#6B778C]">
+                          No Director assigned
+                        </span>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      {/* Appearance / Theme Card */}
+      <div className="bg-white border border-[#DFE1E6] rounded-[8px] overflow-hidden">
+        <div className="px-6 py-4 bg-[#FAFBFC] border-b border-[#EBECF0] flex items-center gap-2">
+          <Palette size={16} className="text-[#2dbb99]" />
+          <h3 className="text-[15px] font-semibold text-[#172B4D]">Appearance</h3>
+        </div>
+        <div className="p-6">
+          <p className="text-[13px] text-[#5E6C84] mb-4">
+            Choose between Light Mode and Dark Mode. Your selection is saved to your account.
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <button
+              type="button"
+              onClick={() => onChangeTheme?.('light')}
+              className={`p-4 rounded-[8px] border text-left transition cursor-pointer flex items-center justify-between ${
+                theme !== 'dark'
+                  ? 'border-[#2dbb99] bg-[#EBF9F5] ring-2 ring-[#45CCA9]/30'
+                  : 'border-[#DFE1E6] bg-[#FAFBFC] hover:bg-[#F4F5F7]'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <span className="w-9 h-9 rounded-full bg-white border border-[#DFE1E6] flex items-center justify-center text-[#FF8B00]">
+                  <Sun size={18} />
+                </span>
+                <div>
+                  <div className="text-[14px] font-semibold text-[#172B4D]">Light Mode</div>
+                  <div className="text-[12px] text-[#5E6C84]">Clean bright workspace</div>
+                </div>
+              </div>
+              {theme !== 'dark' && <CheckCircle2 size={18} className="text-[#2dbb99] shrink-0" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onChangeTheme?.('dark')}
+              className={`p-4 rounded-[8px] border text-left transition cursor-pointer flex items-center justify-between ${
+                theme === 'dark'
+                  ? 'border-[#2dbb99] bg-[#EBF9F5] ring-2 ring-[#45CCA9]/30'
+                  : 'border-[#DFE1E6] bg-[#FAFBFC] hover:bg-[#F4F5F7]'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <span className="w-9 h-9 rounded-full bg-[#161B22] border border-[#30363D] flex items-center justify-center text-[#79C0FF]">
+                  <Moon size={18} />
+                </span>
+                <div>
+                  <div className="text-[14px] font-semibold text-[#172B4D]">Dark Mode</div>
+                  <div className="text-[12px] text-[#5E6C84]">Low-glare dark workspace</div>
+                </div>
+              </div>
+              {theme === 'dark' && <CheckCircle2 size={18} className="text-[#2dbb99] shrink-0" />}
+            </button>
+          </div>
+        </div>
+      </div>
+
       {/* Change Password Card */}
       <div className="bg-white border border-[#DFE1E6] rounded-[8px] overflow-hidden">
         <div className="px-6 py-4 bg-[#FAFBFC] border-b border-[#EBECF0] flex items-center gap-2">
-          <KeyRound size={16} className="text-[#0052CC]" />
+          <KeyRound size={16} className="text-[#2dbb99]" />
           <h3 className="text-[15px] font-semibold text-[#172B4D]">Security &amp; Password</h3>
         </div>
 
@@ -364,7 +531,7 @@ export default function ProfileView({ currentUser, onProfileUpdated }) {
                 required
                 value={currPass}
                 onChange={(e) => setCurrPass(e.target.value)}
-                className="w-full h-9 px-3 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[4px] focus:bg-white focus:border-[#0052CC] focus:outline-none"
+                className="w-full h-9 px-3 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[4px] focus:bg-white focus:border-[#2dbb99] focus:outline-none"
               />
             </div>
             <div>
@@ -375,7 +542,7 @@ export default function ProfileView({ currentUser, onProfileUpdated }) {
                 value={newPass}
                 onChange={(e) => setNewPass(e.target.value)}
                 placeholder="Min 6 characters"
-                className="w-full h-9 px-3 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[4px] focus:bg-white focus:border-[#0052CC] focus:outline-none"
+                className="w-full h-9 px-3 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[4px] focus:bg-white focus:border-[#2dbb99] focus:outline-none"
               />
             </div>
             <div>
@@ -385,7 +552,7 @@ export default function ProfileView({ currentUser, onProfileUpdated }) {
                 required
                 value={confirmPass}
                 onChange={(e) => setConfirmPass(e.target.value)}
-                className="w-full h-9 px-3 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[4px] focus:bg-white focus:border-[#0052CC] focus:outline-none"
+                className="w-full h-9 px-3 text-[13px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[4px] focus:bg-white focus:border-[#2dbb99] focus:outline-none"
               />
             </div>
           </div>
@@ -402,6 +569,11 @@ export default function ProfileView({ currentUser, onProfileUpdated }) {
           </div>
         </form>
       </div>
+      <UserProfileModal
+        userId={viewingUserId}
+        onClose={() => setViewingUserId(null)}
+        onSelectUser={(uid) => setViewingUserId(uid)}
+      />
     </div>
   );
 }

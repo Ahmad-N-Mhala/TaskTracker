@@ -61,7 +61,7 @@ export default function CreateBranchModal({ open, onClose, issue, onCreated }) {
       >
         <div className="px-5 py-3.5 border-b border-[#DFE1E6] flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <GitBranch size={17} className="text-[#0052CC]" />
+            <GitBranch size={17} className="text-[#2dbb99]" />
             <h2 className="text-[16px] font-semibold text-[#172B4D]">
               Create GitHub branch for {issue.issue_key}
             </h2>
@@ -88,7 +88,7 @@ export default function CreateBranchModal({ open, onClose, issue, onCreated }) {
               value={repo}
               onChange={(e) => setRepo(e.target.value)}
               placeholder="e.g. octocat/hello-world"
-              className="w-full h-9 px-3 text-[13px] font-mono bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px] focus:bg-white focus:border-[#4C9AFF] focus:outline-none"
+              className="w-full h-9 px-3 text-[13px] font-mono bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px] focus:bg-white focus:border-[#45CCA9] focus:outline-none"
             />
           </div>
 
@@ -155,7 +155,7 @@ export default function CreateBranchModal({ open, onClose, issue, onCreated }) {
               href={`https://github.com/${repo}`}
               target="_blank"
               rel="noreferrer"
-              className="text-[12px] text-[#0052CC] hover:underline inline-flex items-center gap-1"
+              className="text-[12px] text-[#2dbb99] hover:underline inline-flex items-center gap-1"
             >
               Open repo <ExternalLink size={11} />
             </a>
@@ -170,7 +170,7 @@ export default function CreateBranchModal({ open, onClose, issue, onCreated }) {
               <button
                 type="submit"
                 disabled={saving}
-                className="px-4 py-1.5 rounded-[3px] text-[13px] font-semibold bg-[#0052CC] hover:bg-[#0747A6] text-white cursor-pointer disabled:opacity-60"
+                className="px-4 py-1.5 rounded-[3px] text-[13px] font-semibold bg-[#2dbb99] hover:bg-[#1E8A70] text-white cursor-pointer disabled:opacity-60"
               >
                 {saving ? 'Creating...' : 'Create branch'}
               </button>

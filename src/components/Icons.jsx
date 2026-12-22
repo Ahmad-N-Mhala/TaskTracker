@@ -114,7 +114,7 @@ export function UserAvatar({ user, size = 24 }) {
       style={{
         width: size,
         height: size,
-        backgroundColor: user.avatar_color || '#0052CC',
+        backgroundColor: user.avatar_color || '#2dbb99',
         fontSize: Math.max(9, size * 0.4),
       }}
     >

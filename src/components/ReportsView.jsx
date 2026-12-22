@@ -88,8 +88,11 @@ export default function ReportsView({
   const [showCustomize, setShowCustomize] = useState(true);
   const [groupBy, setGroupBy] = useState(() => getUrlParam('groupBy', 'status'));
   const [metric, setMetric] = useState(() => getUrlParam('metric', 'count'));
+  const [customFieldFilters, setCustomFieldFilters] = useState({});
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [tablePage, setTablePage] = useState(1);
+
+  const activeCustomFilterCount = Object.values(customFieldFilters).filter((v) => String(v || '').trim() !== '').length;
 
   const activeFilterCount =
     (searchText ? 1 : 0) +
@@ -101,7 +104,8 @@ export default function ReportsView({
     (labelFilter.length > 0 ? 1 : 0) +
     (deadlineFilter.length > 0 ? 1 : 0) +
     (dateFrom ? 1 : 0) +
-    (dateTo ? 1 : 0);
+    (dateTo ? 1 : 0) +
+    activeCustomFilterCount;
 
   const updateFilter = (setter, paramKey, val, defaultVal = 'ALL') => {
     setter(val);
@@ -171,6 +175,7 @@ export default function ReportsView({
     setDeadlineFilter([]);
     setDateFrom('');
     setDateTo('');
+    setCustomFieldFilters({});
     setUrlParams({
       report_q: '',
       assignee: '',
@@ -226,9 +231,26 @@ export default function ReportsView({
         if (!matchDue) return false;
       }
 
-      const rawDate = dateField === 'created_at' ? (iss.created_at || '').slice(0, 10) : iss.due_date || '';
+      const rawDate =
+        dateField === 'created_at'
+          ? (iss.created_at || '').slice(0, 10)
+          : dateField === 'start_date'
+          ? iss.start_date || ''
+          : iss.due_date || '';
       if (dateFrom && (!rawDate || rawDate < dateFrom)) return false;
       if (dateTo && (!rawDate || rawDate > dateTo)) return false;
+
+      for (const [fId, fVal] of Object.entries(customFieldFilters)) {
+        const needle = String(fVal || '').trim();
+        if (!needle) continue;
+        const actual = String((iss.custom_fields || {})[fId] ?? '');
+        const fieldMeta = activeFields.find((f) => f.id === fId);
+        if (fieldMeta?.field_type === 'select' || fieldMeta?.field_type === 'date') {
+          if (actual !== needle) return false;
+        } else {
+          if (!actual.toLowerCase().includes(needle.toLowerCase())) return false;
+        }
+      }
 
       return true;
     });
@@ -247,6 +269,8 @@ export default function ReportsView({
     dateField,
     dateFrom,
     dateTo,
+    customFieldFilters,
+    activeFields,
   ]);
 
   const kpis = useMemo(() => {
@@ -267,7 +291,7 @@ export default function ReportsView({
     const getGroupMetas = (iss) => {
       if (groupBy === 'status') {
         const s = STATUS_MAP[iss.status] || STATUS_MAP.TODO;
-        return [{ key: s.id, label: s.label, color: '#0052CC' }];
+        return [{ key: s.id, label: s.label, color: '#2dbb99' }];
       }
       if (groupBy === 'assignee') {
         const u = iss.assignee_id ? userMap[iss.assignee_id] : null;
@@ -298,7 +322,7 @@ export default function ReportsView({
         return [{
           key: sp ? sp.id : 'backlog',
           label: sp ? sp.name : 'Backlog',
-          color: sp?.status === 'active' ? '#0052CC' : '#6B778C',
+          color: sp?.status === 'active' ? '#2dbb99' : '#6B778C',
         }];
       }
       if (groupBy === 'created_month') {
@@ -312,7 +336,7 @@ export default function ReportsView({
         }
         return lbls.map((name) => {
           const meta = activeLabels.find((l) => l.name === name);
-          return { key: name, label: name, color: meta?.color || '#0052CC' };
+          return { key: name, label: name, color: meta?.color || '#2dbb99' };
         });
       }
       if (groupBy.startsWith('field:')) {
@@ -328,7 +352,7 @@ export default function ReportsView({
       return [{
         key: p?.id || 'unknown',
         label: p ? `${p.name} (${p.key})` : 'Unknown',
-        color: p?.avatar_color || '#0052CC',
+        color: p?.avatar_color || '#2dbb99',
       }];
     };
 
@@ -483,7 +507,7 @@ export default function ReportsView({
   }, [selectedProjectIds, projects, projectMap]);
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-5">
+    <div className="p-6 w-full space-y-5">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -491,7 +515,7 @@ export default function ReportsView({
             {scopeSummary} / Reports
           </div>
           <h1 className="text-[22px] font-semibold text-[#172B4D] tracking-tight flex items-center gap-2">
-            <BarChart3 size={22} className="text-[#0052CC]" />
+            <BarChart3 size={22} className="text-[#2dbb99]" />
             Custom Reports
           </h1>
         </div>
@@ -509,7 +533,7 @@ export default function ReportsView({
             onClick={() => setShowCustomize((v) => !v)}
             className={`px-3 py-1.5 rounded-[4px] text-[13px] font-medium border flex items-center gap-1.5 cursor-pointer ${
               showCustomize
-                ? 'bg-[#E9F2FF] text-[#0052CC] border-[#B3D4FF]'
+                ? 'bg-[#EBF9F5] text-[#2dbb99] border-[#A8E6D6]'
                 : 'bg-white text-[#42526E] border-[#DFE1E6] hover:bg-[#F4F5F7]'
             }`}
           >
@@ -518,7 +542,7 @@ export default function ReportsView({
           </button>
           <button
             onClick={exportCsv}
-            className="px-3 py-1.5 rounded-[4px] text-[13px] font-semibold bg-[#0052CC] hover:bg-[#0747A6] text-white flex items-center gap-1.5 cursor-pointer"
+            className="px-3 py-1.5 rounded-[4px] text-[13px] font-semibold bg-[#2dbb99] hover:bg-[#1E8A70] text-white flex items-center gap-1.5 cursor-pointer"
           >
             <Download size={14} />
             Export CSV
@@ -549,7 +573,7 @@ export default function ReportsView({
               <button
                 type="button"
                 onClick={() => setScopeOpen((v) => !v)}
-                className="w-full h-8 px-2.5 text-[12.5px] bg-white border border-[#DFE1E6] hover:border-[#B3D4FF] rounded-[4px] flex items-center justify-between gap-2 text-left cursor-pointer"
+                className="w-full h-8 px-2.5 text-[12.5px] bg-white border border-[#DFE1E6] hover:border-[#A8E6D6] rounded-[4px] flex items-center justify-between gap-2 text-left cursor-pointer"
               >
                 <span className="truncate text-[#172B4D]">{scopeSummary}</span>
                 <ChevronDown size={13} className="text-[#5E6C84] shrink-0" />
@@ -563,7 +587,7 @@ export default function ReportsView({
                       <button
                         type="button"
                         onClick={() => updateSelectedProjects(projects.map((p) => p.id))}
-                        className="text-[#0052CC] hover:underline cursor-pointer"
+                        className="text-[#2dbb99] hover:underline cursor-pointer"
                       >
                         Select all
                       </button>
@@ -591,8 +615,8 @@ export default function ReportsView({
                               <span
                                 className="w-3.5 h-3.5 rounded-[3px] flex items-center justify-center border shrink-0"
                                 style={{
-                                  backgroundColor: checked ? '#0052CC' : '#FFFFFF',
-                                  borderColor: checked ? '#0052CC' : '#C1C7D0',
+                                  backgroundColor: checked ? '#2dbb99' : '#FFFFFF',
+                                  borderColor: checked ? '#2dbb99' : '#C1C7D0',
                                 }}
                               >
                                 {checked && <Check size={10} className="text-white" strokeWidth={3} />}
@@ -736,6 +760,7 @@ export default function ReportsView({
                 menuWidth={160}
                 options={[
                   { value: 'due_date', label: 'Due Date' },
+                  { value: 'start_date', label: 'Start Date' },
                   { value: 'created_at', label: 'Creation Date' },
                 ]}
               />
@@ -824,7 +849,7 @@ export default function ReportsView({
                     type="checkbox"
                     checked={widgets[k]}
                     onChange={() => toggleWidget(k)}
-                    className="rounded accent-[#0052CC]"
+                    className="rounded accent-[#2dbb99]"
                   />
                   {lbl}
                 </label>
@@ -840,7 +865,7 @@ export default function ReportsView({
           <div className="bg-white border border-[#DFE1E6] rounded-[6px] p-4">
             <div className="flex items-center justify-between text-[#5E6C84] text-[12px] font-semibold">
               <span>Matching Tasks</span>
-              <ListChecks size={16} className="text-[#0052CC]" />
+              <ListChecks size={16} className="text-[#2dbb99]" />
             </div>
             <div className="text-[24px] font-bold text-[#172B4D] mt-1">{kpis.total}</div>
             <div className="text-[12px] text-[#6B778C]">{kpis.totalPoints} story points</div>
@@ -973,7 +998,7 @@ export default function ReportsView({
                       <span className="px-2 py-0.5 rounded bg-[#F4F5F7] text-[#42526E] font-medium">
                         {hrs}h
                       </span>
-                      <span className="px-2 py-0.5 rounded bg-[#DEEBFF] text-[#0747A6] font-medium">
+                      <span className="px-2 py-0.5 rounded bg-[#E6F8F3] text-[#1E8A70] font-medium">
                         {open} open
                       </span>
                       <span className="px-2 py-0.5 rounded bg-[#E3FCEF] text-[#006644] font-medium">
@@ -1206,7 +1231,7 @@ export default function ReportsView({
               value={searchText}
               onChange={(e) => updateFilter(setSearchText, 'report_q', e.target.value, '')}
               placeholder="Key, summary, description..."
-              className="w-full h-8 pl-8 pr-2.5 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px] focus:outline-none focus:border-[#0052CC]"
+              className="w-full h-8 pl-8 pr-2.5 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px] focus:outline-none focus:border-[#2dbb99]"
             />
           </div>
         </div>
@@ -1218,7 +1243,7 @@ export default function ReportsView({
               <button
                 type="button"
                 onClick={() => updateSelectedProjects(projects.map((p) => p.id))}
-                className="text-[#0052CC] hover:underline cursor-pointer"
+                className="text-[#2dbb99] hover:underline cursor-pointer"
               >
                 All
               </button>
@@ -1246,7 +1271,7 @@ export default function ReportsView({
                   <span className="truncate text-[#172B4D]">
                     {p.name} <span className="text-[#6B778C]">({p.key})</span>
                   </span>
-                  {checked && <Check size={13} className="text-[#0052CC] shrink-0" />}
+                  {checked && <Check size={13} className="text-[#2dbb99] shrink-0" />}
                 </button>
               );
             })}
@@ -1397,6 +1422,48 @@ export default function ReportsView({
             />
           </div>
         </div>
+
+        {activeFields.length > 0 && (
+          <div className="pt-3 border-t border-[#EBECF0] space-y-3">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[#2dbb99]">
+              Project Custom Fields
+            </div>
+            {activeFields.map((f) => {
+              const val = customFieldFilters[f.id] || '';
+              return (
+                <div key={f.id}>
+                  <label className="block text-[11px] font-bold uppercase text-[#5E6C84] mb-1">
+                    {f.name}
+                  </label>
+                  {f.field_type === 'select' ? (
+                    <JiraSelect
+                      value={val}
+                      onChange={(next) =>
+                        setCustomFieldFilters((prev) => ({ ...prev, [f.id]: next }))
+                      }
+                      className="w-full h-8 px-2.5 text-[12.5px] bg-white"
+                      menuWidth={220}
+                      options={[
+                        { value: '', label: `All ${f.name}` },
+                        ...(f.options || []).map((opt) => ({ value: opt, label: opt })),
+                      ]}
+                    />
+                  ) : (
+                    <input
+                      type={f.field_type === 'number' ? 'number' : f.field_type === 'date' ? 'date' : 'text'}
+                      value={val}
+                      onChange={(e) =>
+                        setCustomFieldFilters((prev) => ({ ...prev, [f.id]: e.target.value }))
+                      }
+                      placeholder={`Filter by ${f.name}...`}
+                      className="w-full h-8 px-2.5 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px]"
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </TableFilterDrawer>
     </div>
   );

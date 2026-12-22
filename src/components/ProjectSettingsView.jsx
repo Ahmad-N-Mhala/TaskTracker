@@ -4,15 +4,15 @@ import { api } from '../api/client';
 import { LabelChip } from './Icons';
 import JiraSelect from './JiraSelect';
 
-const LABEL_COLORS = ['#0052CC', '#00875A', '#6554C0', '#DE350B', '#FF991F', '#00B8D9', '#42526E'];
+const LABEL_COLORS = ['#2dbb99', '#00875A', '#6554C0', '#DE350B', '#FF991F', '#00B8D9', '#42526E'];
 
 export default function ProjectSettingsView({ project, labels, fields, onChanged }) {
   // Label state
   const [newLabelName, setNewLabelName] = useState('');
-  const [newLabelColor, setNewLabelColor] = useState('#0052CC');
+  const [newLabelColor, setNewLabelColor] = useState('#2dbb99');
   const [editingLabelId, setEditingLabelId] = useState(null);
   const [editLabelName, setEditLabelName] = useState('');
-  const [editLabelColor, setEditLabelColor] = useState('#0052CC');
+  const [editLabelColor, setEditLabelColor] = useState('#2dbb99');
 
   // Field state
   const [newFieldName, setNewFieldName] = useState('');
@@ -98,7 +98,7 @@ export default function ProjectSettingsView({ project, labels, fields, onChanged
   };
 
   return (
-    <div className="p-6 max-w-5xl mx-auto space-y-6">
+    <div className="p-6 w-full space-y-6">
       <div>
         <div className="text-[12px] text-[#6B778C] mb-0.5">Projects / {project.name} / Settings</div>
         <h1 className="text-[22px] font-semibold text-[#172B4D] tracking-tight">
@@ -119,7 +119,7 @@ export default function ProjectSettingsView({ project, labels, fields, onChanged
         {/* Editable Labels List */}
         <div className="bg-white border border-[#DFE1E6] rounded-[6px] p-5 space-y-4">
           <div className="flex items-center gap-2">
-            <Tag size={16} className="text-[#0052CC]" />
+            <Tag size={16} className="text-[#2dbb99]" />
             <h2 className="text-[15px] font-semibold text-[#172B4D]">Project Labels</h2>
           </div>
 
@@ -134,7 +134,7 @@ export default function ProjectSettingsView({ project, labels, fields, onChanged
               />
               <button
                 type="submit"
-                className="h-8 px-3 bg-[#0052CC] hover:bg-[#0747A6] text-white text-[12.5px] font-semibold rounded-[3px] flex items-center gap-1 cursor-pointer"
+                className="h-8 px-3 bg-[#2dbb99] hover:bg-[#1E8A70] text-white text-[12.5px] font-semibold rounded-[3px] flex items-center gap-1 cursor-pointer"
               >
                 <Plus size={14} /> Add
               </button>
@@ -167,7 +167,7 @@ export default function ProjectSettingsView({ project, labels, fields, onChanged
                         type="text"
                         value={editLabelName}
                         onChange={(e) => setEditLabelName(e.target.value)}
-                        className="flex-1 h-8 px-2 text-[13px] border border-[#4C9AFF] rounded-[3px]"
+                        className="flex-1 h-8 px-2 text-[13px] border border-[#45CCA9] rounded-[3px]"
                       />
                       <JiraSelect
                         value={editLabelColor}
@@ -227,7 +227,7 @@ export default function ProjectSettingsView({ project, labels, fields, onChanged
         {/* Custom Fields per Project */}
         <div className="bg-white border border-[#DFE1E6] rounded-[6px] p-5 space-y-4">
           <div className="flex items-center gap-2">
-            <Sliders size={16} className="text-[#0052CC]" />
+            <Sliders size={16} className="text-[#2dbb99]" />
             <h2 className="text-[15px] font-semibold text-[#172B4D]">Custom Task Fields</h2>
           </div>
 
@@ -264,7 +264,7 @@ export default function ProjectSettingsView({ project, labels, fields, onChanged
             )}
             <button
               type="submit"
-              className="h-8 px-3 bg-[#0052CC] hover:bg-[#0747A6] text-white text-[12.5px] font-semibold rounded-[3px] flex items-center gap-1 cursor-pointer"
+              className="h-8 px-3 bg-[#2dbb99] hover:bg-[#1E8A70] text-white text-[12.5px] font-semibold rounded-[3px] flex items-center gap-1 cursor-pointer"
             >
               <Plus size={14} /> Add Field
             </button>
@@ -283,7 +283,7 @@ export default function ProjectSettingsView({ project, labels, fields, onChanged
                           type="text"
                           value={editFieldName}
                           onChange={(e) => setEditFieldName(e.target.value)}
-                          className="flex-1 h-8 px-2 text-[13px] border border-[#4C9AFF] rounded-[3px]"
+                          className="flex-1 h-8 px-2 text-[13px] border border-[#45CCA9] rounded-[3px]"
                         />
                         <JiraSelect
                           value={editFieldType}

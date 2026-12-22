@@ -1,7 +1,8 @@
 export const STATUSES = [
   { id: 'TODO', label: 'TO DO', bg: 'bg-[#DFE1E6]', text: 'text-[#42526E]', dot: 'bg-[#42526E]' },
-  { id: 'IN_PROGRESS', label: 'IN PROGRESS', bg: 'bg-[#DEEBFF]', text: 'text-[#0747A6]', dot: 'bg-[#0052CC]' },
+  { id: 'IN_PROGRESS', label: 'IN PROGRESS', bg: 'bg-[#E6F8F3]', text: 'text-[#1E8A70]', dot: 'bg-[#2dbb99]' },
   { id: 'IN_REVIEW', label: 'IN REVIEW', bg: 'bg-[#EAE6FF]', text: 'text-[#403294]', dot: 'bg-[#6554C0]' },
+  { id: 'PENDING_APPROVAL', label: 'PENDING APPROVAL', bg: 'bg-[#FFFAE6]', text: 'text-[#974F0C]', dot: 'bg-[#FF8B00]', systemOnly: true },
   { id: 'DONE', label: 'DONE', bg: 'bg-[#E3FCEF]', text: 'text-[#006644]', dot: 'bg-[#00875A]' },
 ];
 

@@ -7,21 +7,97 @@ import nodemailer from 'nodemailer';
 import { fileURLToPath } from 'node:url';
 import { db, uid, hashPassword, verifyPassword } from './db.js';
 import { seedIfEmpty } from './seed.js';
+import { encryptSecret, decryptSecret, hashToken } from './crypto.js';
 
 seedIfEmpty();
 
+function migrateSecretsAtRest() {
+  try {
+    const emailRow = db.prepare('SELECT id, smtp_pass FROM email_settings WHERE id = 1').get();
+    if (emailRow?.smtp_pass && !emailRow.smtp_pass.startsWith('enc:v1:')) {
+      db.prepare('UPDATE email_settings SET smtp_pass = ? WHERE id = 1').run(encryptSecret(emailRow.smtp_pass));
+    }
+    const projectsWithToken = db
+      .prepare("SELECT id, github_token FROM projects WHERE github_token IS NOT NULL AND github_token != ''")
+      .all();
+    const updProj = db.prepare('UPDATE projects SET github_token = ? WHERE id = ?');
+    for (const p of projectsWithToken) {
+      if (!p.github_token.startsWith('enc:v1:')) {
+        updProj.run(encryptSecret(p.github_token), p.id);
+      }
+    }
+    const rawSessions = db.prepare('SELECT token FROM sessions').all();
+    const updSess = db.prepare('UPDATE sessions SET token = ? WHERE token = ?');
+    for (const s of rawSessions) {
+      if (s.token && !s.token.startsWith('sha256:')) {
+        updSess.run(hashToken(s.token), s.token);
+      }
+    }
+    db.prepare("DELETE FROM sessions WHERE expires_at <= datetime('now')").run();
+  } catch (err) {
+    console.error('Secret migration error:', err.message);
+  }
+}
+migrateSecretsAtRest();
+
 const app = express();
+app.disable('x-powered-by');
 const PORT = process.env.PORT || 3001;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-app.use(cors());
+const allowedOrigins = (process.env.ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (!origin) return callback(null, true);
+      if (
+        /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin) ||
+        allowedOrigins.includes(origin)
+      ) {
+        return callback(null, true);
+      }
+      return callback(new Error('Not allowed by CORS'));
+    },
+    credentials: true,
+  })
+);
 app.use(express.json({ limit: '5mb' }));
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https:; connect-src 'self' https://api.github.com;"
+  );
   next();
 });
+
+const apiRateMap = new Map();
+function apiRateLimit(req, res, next) {
+  const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+  const now = Date.now();
+  const windowMs = 60 * 1000;
+  const maxRequests = 300;
+  const rec = apiRateMap.get(ip);
+  if (!rec || now - rec.start > windowMs) {
+    apiRateMap.set(ip, { start: now, count: 1 });
+    return next();
+  }
+  rec.count += 1;
+  if (rec.count > maxRequests) {
+    return res.status(429).json({ error: 'Too many requests. Please slow down and try again shortly.' });
+  }
+  next();
+}
+app.use('/api', apiRateLimit);
 
 // Lightweight in-memory rate limiter for auth endpoints
 const authRateMap = new Map();
@@ -29,7 +105,7 @@ function authRateLimit(req, res, next) {
   const ip = req.ip || req.socket?.remoteAddress || 'unknown';
   const now = Date.now();
   const windowMs = 15 * 60 * 1000;
-  const maxAttempts = 40;
+  const maxAttempts = 25;
   const rec = authRateMap.get(ip);
   if (!rec || now - rec.start > windowMs) {
     authRateMap.set(ip, { start: now, count: 1 });
@@ -42,7 +118,7 @@ function authRateLimit(req, res, next) {
   next();
 }
 
-const AVATAR_COLORS = ['#0052CC', '#6554C0', '#00875A', '#FF5630', '#FF991F', '#00B8D9'];
+const AVATAR_COLORS = ['#2dbb99', '#6554C0', '#00875A', '#FF5630', '#FF991F', '#00B8D9'];
 
 function sanitizeUser(u) {
   if (!u) return null;
@@ -60,7 +136,10 @@ function getAuthUser(req) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
   if (!token) return null;
-  const session = db.prepare("SELECT * FROM sessions WHERE token = ? AND expires_at > datetime('now')").get(token);
+  const hashed = hashToken(token);
+  const session = db
+    .prepare("SELECT * FROM sessions WHERE (token = ? OR token = ?) AND expires_at > datetime('now')")
+    .get(hashed, token);
   if (!session) return null;
   const user = db.prepare('SELECT * FROM users WHERE id = ? AND is_active = 1').get(session.user_id);
   return sanitizeUser(user);
@@ -120,7 +199,7 @@ function requireAdminOrPM(req, res, next) {
 function createSession(userId) {
   const token = crypto.randomBytes(32).toString('hex');
   db.prepare("INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, datetime('now', '+30 days'))").run(
-    token,
+    hashToken(token),
     userId
   );
   return token;
@@ -279,25 +358,74 @@ const DEFAULT_EMAIL_TEMPLATES = [
     body: 'Hi {{recipient_name}},\n\n{{actor_name}} assigned {{issue_key}} ("{{issue_title}}") in {{project_name}} to you.\n\nDetails: {{message}}\nView task: {{issue_url}}\n\n— HNW Task Tracker',
   },
   {
+    id: 'participated',
+    name: 'Added as Participated',
+    description: 'Sent when a user is added as Participated on a task.',
+    subject: '[HNW Task Tracker] Added as Participated on {{issue_key}}: {{issue_title}}',
+    body: 'Hi {{recipient_name}},\n\n{{actor_name}} added you as Participated on {{issue_key}} ("{{issue_title}}") in {{project_name}}.\n\nView task: {{issue_url}}\n\n— HNW Task Tracker',
+  },
+  {
     id: 'updated',
     name: 'Task Updated',
-    description: 'Sent when status, priority, deadline, branch, or fields change on an assigned task.',
+    description: 'Sent when status, priority, deadline, or fields change on a task.',
     subject: '[HNW Task Tracker] {{issue_key}} updated: {{issue_title}}',
     body: 'Hi {{recipient_name}},\n\n{{message}}\n\nProject: {{project_name}}\nView task: {{issue_url}}\n\n— HNW Task Tracker',
   },
   {
     id: 'commented',
     name: 'New Comment',
-    description: 'Sent when someone comments on a task assigned to a user.',
+    description: 'Sent when someone comments on a task you are part of.',
     subject: '[HNW Task Tracker] New comment on {{issue_key}}: {{issue_title}}',
     body: 'Hi {{recipient_name}},\n\n{{message}}\n\nProject: {{project_name}}\nView task: {{issue_url}}\n\n— HNW Task Tracker',
   },
   {
     id: 'worklog',
     name: 'Work Logged',
-    description: 'Sent when someone logs working time on an assigned task.',
+    description: 'Sent when someone logs working time on a task you are part of.',
     subject: '[HNW Task Tracker] Work logged on {{issue_key}}',
     body: 'Hi {{recipient_name}},\n\n{{message}}\n\nProject: {{project_name}}\nView task: {{issue_url}}\n\n— HNW Task Tracker',
+  },
+  {
+    id: 'branch_created',
+    name: 'GitHub Branch Created',
+    description: 'Sent when a GitHub branch is created from a task.',
+    subject: '[HNW Task Tracker] Branch created on {{issue_key}}: {{branch_name}}',
+    body: 'Hi {{recipient_name}},\n\n{{actor_name}} created branch {{branch_name}} for {{issue_key}} ("{{issue_title}}") in {{project_name}}.\n\nView task: {{issue_url}}\n\n— HNW Task Tracker',
+  },
+  {
+    id: 'approval_requested',
+    name: 'Task Pending Lead Approval',
+    description: 'Sent to the Vertical Lead when a team member marks a task as completed.',
+    subject: '[HNW Task Tracker] Approval needed for {{issue_key}}: {{issue_title}}',
+    body: 'Hi {{recipient_name}},\n\n{{actor_name}} marked {{issue_key}} ("{{issue_title}}") in {{project_name}} as completed and sent it to you for approval.\n\nReview in Tasks or view task: {{issue_url}}\n\n— HNW Task Tracker',
+  },
+  {
+    id: 'approval_confirmed',
+    name: 'Task Completion Confirmed',
+    description: 'Sent when the Vertical Lead confirms task completion.',
+    subject: '[HNW Task Tracker] {{issue_key}} completion confirmed',
+    body: 'Hi {{recipient_name}},\n\n{{actor_name}} confirmed completion of {{issue_key}} ("{{issue_title}}") in {{project_name}}.\n\nView task: {{issue_url}}\n\n— HNW Task Tracker',
+  },
+  {
+    id: 'approval_returned',
+    name: 'Task Returned by Lead',
+    description: 'Sent when the Vertical Lead returns a task for rework.',
+    subject: '[HNW Task Tracker] {{issue_key}} returned for rework',
+    body: 'Hi {{recipient_name}},\n\n{{actor_name}} returned {{issue_key}} ("{{issue_title}}") in {{project_name}}{{reason}}.\n\nView task: {{issue_url}}\n\n— HNW Task Tracker',
+  },
+  {
+    id: 'task_deleted',
+    name: 'Task Deleted',
+    description: 'Sent when a task you are part of is moved to Deleted Tasks.',
+    subject: '[HNW Task Tracker] {{issue_key}} moved to Deleted Tasks',
+    body: 'Hi {{recipient_name}},\n\n{{actor_name}} moved {{issue_key}} ("{{issue_title}}") in {{project_name}} to Deleted Tasks.\n\n— HNW Task Tracker',
+  },
+  {
+    id: 'task_restored',
+    name: 'Task Restored',
+    description: 'Sent when a deleted task you are part of is restored.',
+    subject: '[HNW Task Tracker] {{issue_key}} restored: {{issue_title}}',
+    body: 'Hi {{recipient_name}},\n\n{{actor_name}} restored {{issue_key}} ("{{issue_title}}") in {{project_name}}.\n\nView task: {{issue_url}}\n\n— HNW Task Tracker',
   },
   {
     id: 'welcome',
@@ -364,11 +492,12 @@ async function dispatchEmail({ to, subject, text, triggerType = 'test', vars = {
 
   if (s.smtp_host && s.from_email) {
     try {
+      const smtpPass = decryptSecret(s.smtp_pass);
       const transporter = nodemailer.createTransport({
         host: s.smtp_host,
         port: Number(s.smtp_port) || 587,
         secure: Boolean(s.smtp_secure),
-        auth: s.smtp_user ? { user: s.smtp_user, pass: s.smtp_pass } : undefined,
+        auth: s.smtp_user ? { user: s.smtp_user, pass: smtpPass } : undefined,
       });
       await transporter.sendMail({
         from: s.from_name ? `"${s.from_name}" <${s.from_email}>` : s.from_email,
@@ -424,6 +553,42 @@ const DEFAULT_NOTIFICATION_TEMPLATES = [
     description: 'Bell notification when working hours are logged on a task',
     message_template: '{{actor_name}} logged {{time_spent}} on {{issue_key}}',
   },
+  {
+    id: 'approval_requested',
+    name: 'Task Pending Lead Approval',
+    description: 'Bell notification sent to the Vertical Lead when a team member marks a task as completed',
+    message_template: '{{actor_name}} completed {{issue_key}} ("{{issue_title}}") and sent it to you for approval',
+  },
+  {
+    id: 'approval_confirmed',
+    name: 'Task Completion Confirmed',
+    description: 'Bell notification sent to the user when the Vertical Lead confirms task completion',
+    message_template: '{{actor_name}} confirmed completion of {{issue_key}}: "{{issue_title}}"',
+  },
+  {
+    id: 'approval_returned',
+    name: 'Task Returned by Lead',
+    description: 'Bell notification sent to the user when the Vertical Lead returns a task for rework',
+    message_template: '{{actor_name}} returned {{issue_key}} ("{{issue_title}}"){{reason}}',
+  },
+  {
+    id: 'branch_created',
+    name: 'GitHub Branch Created',
+    description: 'Bell notification when a GitHub branch is created on a task',
+    message_template: '{{actor_name}} created branch {{branch_name}} on {{issue_key}}',
+  },
+  {
+    id: 'task_deleted',
+    name: 'Task Deleted',
+    description: 'Bell notification when a task is moved to Deleted Tasks',
+    message_template: '{{actor_name}} deleted {{issue_key}}: "{{issue_title}}"',
+  },
+  {
+    id: 'task_restored',
+    name: 'Task Restored',
+    description: 'Bell notification when a deleted task is restored',
+    message_template: '{{actor_name}} restored {{issue_key}}: "{{issue_title}}"',
+  },
 ];
 
 function ensureNotificationTemplates() {
@@ -444,6 +609,7 @@ function createNotification(userId, actorId, issueId, projectId, type, fallbackM
   const iss = issueId ? db.prepare('SELECT issue_key, title FROM issues WHERE id = ?').get(issueId) : null;
   const proj = projectId ? db.prepare('SELECT name FROM projects WHERE id = ?').get(projectId) : null;
 
+  const appBase = (process.env.APP_URL || `http://localhost:${PORT}`).replace(/\/+$/, '');
   const vars = {
     recipient_name: targetUser?.name || 'User',
     actor_name: actorUser?.name || 'Someone',
@@ -451,7 +617,7 @@ function createNotification(userId, actorId, issueId, projectId, type, fallbackM
     issue_title: iss?.title || '',
     project_name: proj?.name || '',
     message: fallbackMessage,
-    issue_url: iss?.issue_key ? `http://localhost:${PORT}/browse/${iss.issue_key}` : `http://localhost:${PORT}`,
+    issue_url: iss?.issue_key ? `${appBase}/browse/${iss.issue_key}` : `${appBase}/`,
     ...extraVars,
   };
 
@@ -467,12 +633,11 @@ function createNotification(userId, actorId, issueId, projectId, type, fallbackM
   }
 
   if (targetUser?.email) {
-    const emailTrigger = type === 'participated' ? 'assigned' : type;
     dispatchEmail({
       to: targetUser.email,
       subject: `[HNW Task Tracker] ${finalBellMsg.slice(0, 70)}`,
       text: finalBellMsg,
-      triggerType: emailTrigger,
+      triggerType: type,
       vars,
     }).catch(() => {});
   }
@@ -482,6 +647,7 @@ function notifyIssueStakeholders(issue, actorId, type, fallbackMessage, extraVar
   if (!issue) return;
   const recipientIds = new Set();
   if (issue.assignee_id) recipientIds.add(issue.assignee_id);
+  if (issue.reporter_id) recipientIds.add(issue.reporter_id);
   const parts = db.prepare('SELECT user_id FROM issue_participants WHERE issue_id = ?').all(issue.id);
   for (const p of parts) recipientIds.add(p.user_id);
   for (const uidVal of recipientIds) {
@@ -514,7 +680,7 @@ app.post('/api/auth/login', authRateLimit, (req, res) => {
 app.post('/api/auth/logout', (req, res) => {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
-  if (token) db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
+  if (token) db.prepare('DELETE FROM sessions WHERE token = ? OR token = ?').run(hashToken(token), token);
   res.json({ ok: true });
 });
 
@@ -533,9 +699,14 @@ app.post('/api/auth/forgot-password', authRateLimit, (req, res) => {
     const token = crypto.randomBytes(24).toString('hex');
     db.prepare(
       "INSERT INTO password_resets (token, user_id, expires_at, used) VALUES (?, ?, datetime('now', '+1 hour'), 0)"
-    ).run(token, user.id);
+    ).run(hashToken(token), user.id);
 
-    const resetUrl = `http://localhost:${PORT}/reset-password?token=${token}`;
+    const appBaseUrl = (
+      process.env.APP_URL ||
+      req.headers.origin ||
+      `${req.protocol}://${req.get('host') || `localhost:${PORT}`}`
+    ).replace(/\/+$/, '');
+    const resetUrl = `${appBaseUrl}/reset-password?token=${token}`;
     dispatchEmail({
       to: user.email,
       subject: '[HNW Task Tracker] Reset your password',
@@ -545,7 +716,7 @@ app.post('/api/auth/forgot-password', authRateLimit, (req, res) => {
         recipient_name: user.name,
         user_email: user.email,
         reset_url: resetUrl,
-        login_url: `http://localhost:${PORT}/`,
+        login_url: `${appBaseUrl}/`,
       },
     }).catch(() => {});
   }
@@ -556,14 +727,17 @@ app.post('/api/auth/forgot-password', authRateLimit, (req, res) => {
   });
 });
 
-app.post('/api/auth/reset-password', (req, res) => {
+app.post('/api/auth/reset-password', authRateLimit, (req, res) => {
   const { token, password } = req.body;
   if (!token || !password || password.length < 6) {
     return res.status(400).json({ error: 'Valid reset token and new password (min 6 chars) are required.' });
   }
+  const trimmedToken = token.trim();
   const row = db
-    .prepare("SELECT * FROM password_resets WHERE token = ? AND used = 0 AND expires_at > datetime('now')")
-    .get(token.trim());
+    .prepare(
+      "SELECT * FROM password_resets WHERE (token = ? OR token = ?) AND used = 0 AND expires_at > datetime('now')"
+    )
+    .get(hashToken(trimmedToken), trimmedToken);
   if (!row) {
     return res.status(400).json({ error: 'Reset link is invalid or has expired.' });
   }
@@ -588,12 +762,18 @@ app.post('/api/auth/change-password', requireAuth, (req, res) => {
 });
 
 app.patch('/api/auth/profile', requireAuth, (req, res) => {
-  const { name, role, avatar_color, avatar_url } = req.body;
+  const { name, role, phone, avatar_color, avatar_url, theme } = req.body;
   const current = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
   if (!current) return res.status(404).json({ error: 'User not found.' });
 
   const nextName = name !== undefined ? String(name).trim() : current.name;
   if (!nextName) return res.status(400).json({ error: 'Name is required.' });
+
+  if (theme !== undefined && !['light', 'dark'].includes(theme)) {
+    return res.status(400).json({ error: 'Invalid theme option. Must be light or dark.' });
+  }
+  const nextTheme = theme !== undefined ? theme : current.theme || 'light';
+  const nextPhone = phone !== undefined ? String(phone || '').trim() : current.phone || '';
 
   const nextInitials = nextName
     .split(/\s+/)
@@ -618,11 +798,80 @@ app.patch('/api/auth/profile', requireAuth, (req, res) => {
   }
 
   db.prepare(
-    'UPDATE users SET name = ?, initials = ?, role = ?, avatar_color = ?, avatar_url = ? WHERE id = ?'
-  ).run(nextName, nextInitials, nextRole, nextColor, nextAvatarUrl, current.id);
+    'UPDATE users SET name = ?, initials = ?, role = ?, phone = ?, avatar_color = ?, avatar_url = ?, theme = ? WHERE id = ?'
+  ).run(nextName, nextInitials, nextRole, nextPhone, nextColor, nextAvatarUrl, nextTheme, current.id);
 
   const updated = sanitizeUser(db.prepare('SELECT * FROM users WHERE id = ?').get(current.id));
   res.json({ user: updated });
+});
+
+app.get('/api/users/:id/profile', requireAuth, (req, res) => {
+  const target = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
+  if (!target) return res.status(404).json({ error: 'User not found.' });
+  const safeUser = sanitizeUser(target);
+
+  const teamRows = db
+    .prepare(
+      `SELECT DISTINCT t.*
+       FROM teams t
+       LEFT JOIN team_members tm ON tm.team_id = t.id AND tm.user_id = ?
+       LEFT JOIN team_directors td ON td.team_id = t.id AND td.user_id = ?
+       WHERE tm.user_id IS NOT NULL OR td.user_id IS NOT NULL OR t.vertical_lead_id = ?
+       ORDER BY t.name ASC`
+    )
+    .all(target.id, target.id, target.id);
+
+  const teams = teamRows.map((t) => {
+    const verticalLead = t.vertical_lead_id
+      ? sanitizeUser(db.prepare('SELECT * FROM users WHERE id = ?').get(t.vertical_lead_id))
+      : null;
+    const directors = db
+      .prepare(
+        `SELECT u.* FROM users u
+         JOIN team_directors td ON td.user_id = u.id
+         WHERE td.team_id = ? AND u.is_active = 1
+         ORDER BY u.name ASC`
+      )
+      .all(t.id)
+      .map(sanitizeUser);
+    const isMember = Boolean(
+      db.prepare('SELECT 1 FROM team_members WHERE team_id = ? AND user_id = ?').get(t.id, target.id)
+    );
+    return {
+      id: t.id,
+      name: t.name,
+      color: t.color,
+      require_lead_approval: Boolean(t.require_lead_approval),
+      is_member: isMember,
+      is_vertical_lead: t.vertical_lead_id === target.id,
+      is_director: directors.some((d) => d.id === target.id),
+      vertical_lead: verticalLead,
+      directors,
+    };
+  });
+
+  const directReportsMap = new Map();
+  for (const t of teams) {
+    if (t.is_vertical_lead) {
+      const members = db
+        .prepare(
+          `SELECT u.* FROM users u
+           JOIN team_members tm ON tm.user_id = u.id
+           WHERE tm.team_id = ? AND u.id != ? AND u.is_active = 1`
+        )
+        .all(t.id, target.id);
+      for (const m of members) directReportsMap.set(m.id, sanitizeUser(m));
+    }
+    if (t.is_director && t.vertical_lead && t.vertical_lead.id !== target.id) {
+      directReportsMap.set(t.vertical_lead.id, t.vertical_lead);
+    }
+  }
+
+  res.json({
+    user: safeUser,
+    teams,
+    direct_reports: Array.from(directReportsMap.values()),
+  });
 });
 
 // ==================== SUPER ADMIN & PROJECT MANAGER: USER & TEAM MANAGEMENT ====================
@@ -633,7 +882,7 @@ app.get('/api/admin/users', requireAdminOrPM, (_req, res) => {
 });
 
 app.post('/api/admin/users', requireAdminOrPM, (req, res) => {
-  const { name, email, password, role = 'Developer', system_role = 'user', team_id = null, team_ids = [] } = req.body;
+  const { name, email, phone = '', password, role = 'Developer', system_role = 'user', team_id = null, team_ids = [] } = req.body;
   if (!name?.trim() || !email?.trim()) {
     return res.status(400).json({ error: 'Name and email are required.' });
   }
@@ -683,9 +932,9 @@ app.post('/api/admin/users', requireAdminOrPM, (req, res) => {
   const id = uid('u');
 
   db.prepare(`
-    INSERT INTO users (id, name, email, initials, avatar_color, role, system_role, password_hash, is_active)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
-  `).run(id, name.trim(), cleanEmail, initials, color, role.trim() || 'Developer', system_role, hashPassword(tempPassword));
+    INSERT INTO users (id, name, email, phone, initials, avatar_color, role, system_role, password_hash, is_active)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+  `).run(id, name.trim(), cleanEmail, String(phone || '').trim(), initials, color, role.trim() || 'Developer', system_role, hashPassword(tempPassword));
   if (system_role === 'director') {
     const insDir = db.prepare('INSERT OR IGNORE INTO team_directors (team_id, user_id) VALUES (?, ?)');
     for (const tid of targetTeamIds) insDir.run(tid, id);
@@ -721,7 +970,7 @@ app.patch('/api/admin/users/:id', requireSuperAdmin, (req, res) => {
   const target = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
   if (!target) return res.status(404).json({ error: 'User not found' });
 
-  const { name, role, system_role, is_active, password } = req.body;
+  const { name, email, role, phone, system_role, is_active, password } = req.body;
   if (system_role && !VALID_ROLES.includes(system_role)) {
     return res.status(400).json({ error: 'Invalid system_role' });
   }
@@ -732,17 +981,38 @@ app.patch('/api/admin/users/:id', requireSuperAdmin, (req, res) => {
     return res.status(400).json({ error: 'You cannot deactivate your own account.' });
   }
 
+  let nextEmail = null;
+  if (email !== undefined) {
+    const clean = String(email || '').trim().toLowerCase();
+    if (!clean) return res.status(400).json({ error: 'Email cannot be empty.' });
+    const dup = db.prepare('SELECT id FROM users WHERE LOWER(email) = ? AND id != ?').get(clean, target.id);
+    if (dup) return res.status(409).json({ error: 'A user with this email already exists in the system.' });
+    nextEmail = clean;
+  }
+
+  let nextInitials = null;
+  if (name !== undefined && name.trim()) {
+    const parts = name.trim().split(/\s+/);
+    nextInitials = (parts[0][0] + (parts[1]?.[0] || parts[0][1] || '')).toUpperCase();
+  }
+
   db.prepare(`
     UPDATE users
     SET name = COALESCE(?, name),
+        initials = COALESCE(?, initials),
+        email = COALESCE(?, email),
         role = COALESCE(?, role),
+        phone = COALESCE(?, phone),
         system_role = COALESCE(?, system_role),
         is_active = COALESCE(?, is_active),
         password_hash = COALESCE(?, password_hash)
     WHERE id = ?
   `).run(
     name?.trim() || null,
+    nextInitials,
+    nextEmail,
     role?.trim() || null,
+    phone !== undefined ? String(phone || '').trim() : null,
     system_role || null,
     typeof is_active === 'number' || typeof is_active === 'boolean' ? (is_active ? 1 : 0) : null,
     password && password.length >= 6 ? hashPassword(password) : null,
@@ -769,7 +1039,40 @@ function hydrateTeam(team) {
   const director_ids = db.prepare('SELECT user_id FROM team_directors WHERE team_id = ?').all(team.id).map((r) => r.user_id);
   const member_ids = db.prepare('SELECT user_id FROM team_members WHERE team_id = ?').all(team.id).map((r) => r.user_id);
   const project_ids = db.prepare('SELECT project_id FROM team_projects WHERE team_id = ?').all(team.id).map((r) => r.project_id);
-  return { ...team, director_ids, vertical_lead_id: team.vertical_lead_id || null, member_ids, project_ids };
+  return {
+    ...team,
+    require_lead_approval: Boolean(team.require_lead_approval),
+    director_ids,
+    vertical_lead_id: team.vertical_lead_id || null,
+    member_ids,
+    project_ids,
+  };
+}
+
+function findApprovalTeamForIssue(projectId, actorId, assigneeId) {
+  const candidates = db
+    .prepare(
+      `SELECT t.*
+       FROM teams t
+       JOIN team_projects tp ON tp.team_id = t.id
+       WHERE tp.project_id = ?
+         AND t.require_lead_approval = 1
+         AND t.vertical_lead_id IS NOT NULL
+         AND t.vertical_lead_id != ''`
+    )
+    .all(projectId);
+  if (candidates.length === 0) return null;
+
+  for (const t of candidates) {
+    const hasActor = actorId
+      ? db.prepare('SELECT 1 FROM team_members WHERE team_id = ? AND user_id = ?').get(t.id, actorId)
+      : null;
+    const hasAssignee = assigneeId
+      ? db.prepare('SELECT 1 FROM team_members WHERE team_id = ? AND user_id = ?').get(t.id, assigneeId)
+      : null;
+    if (hasActor || hasAssignee) return t;
+  }
+  return candidates[0];
 }
 
 app.get('/api/admin/teams', requireAdminOrPM, (req, res) => {
@@ -788,16 +1091,17 @@ app.get('/api/admin/teams', requireAdminOrPM, (req, res) => {
 });
 
 app.post('/api/admin/teams', requireSuperAdmin, (req, res) => {
-  const { name, description = '', color = '#0052CC', director_ids = [], vertical_lead_id = null, member_ids = [], project_ids = [] } = req.body;
+  const { name, description = '', color = '#2dbb99', director_ids = [], vertical_lead_id = null, member_ids = [], project_ids = [], require_lead_approval = false } = req.body;
   if (!name?.trim()) return res.status(400).json({ error: 'Team name is required.' });
   const id = uid('team');
   try {
-    db.prepare('INSERT INTO teams (id, name, description, color, vertical_lead_id) VALUES (?, ?, ?, ?, ?)').run(
+    db.prepare('INSERT INTO teams (id, name, description, color, vertical_lead_id, require_lead_approval) VALUES (?, ?, ?, ?, ?, ?)').run(
       id,
       name.trim(),
       description.trim(),
       color,
-      vertical_lead_id || null
+      vertical_lead_id || null,
+      require_lead_approval ? 1 : 0
     );
     const insDir = db.prepare('INSERT OR IGNORE INTO team_directors (team_id, user_id) VALUES (?, ?)');
     for (const dId of director_ids) insDir.run(id, dId);
@@ -825,20 +1129,22 @@ app.patch('/api/admin/teams/:id', requireAdminOrPM, (req, res) => {
     }
   }
 
-  const { name, description, color, director_ids, vertical_lead_id, member_ids, project_ids } = req.body;
+  const { name, description, color, director_ids, vertical_lead_id, member_ids, project_ids, require_lead_approval } = req.body;
   try {
     db.prepare(`
       UPDATE teams
       SET name = COALESCE(?, name),
           description = COALESCE(?, description),
           color = COALESCE(?, color),
-          vertical_lead_id = ?
+          vertical_lead_id = ?,
+          require_lead_approval = COALESCE(?, require_lead_approval)
       WHERE id = ?
     `).run(
       name?.trim() || null,
       description !== undefined ? description.trim() : null,
       color || null,
       vertical_lead_id !== undefined ? vertical_lead_id || null : existing.vertical_lead_id || null,
+      require_lead_approval !== undefined ? (require_lead_approval ? 1 : 0) : null,
       existing.id
     );
 
@@ -898,6 +1204,12 @@ app.post('/api/admin/deleted-issues/:id/restore', requireSuperAdmin, (req, res) 
     existing.id
   );
   logActivity(existing.id, existing.project_id, req.user.id, 'restored', null, null, existing.issue_key);
+  notifyIssueStakeholders(
+    existing,
+    req.user.id,
+    'task_restored',
+    `${req.user.name} restored ${existing.issue_key}: "${existing.title}"`
+  );
   res.json(parseIssue(db.prepare('SELECT * FROM issues WHERE id = ?').get(existing.id)));
 });
 
@@ -958,7 +1270,7 @@ app.patch('/api/admin/email-settings', requireSuperAdmin, (req, res) => {
     smtp_port !== undefined ? Number(smtp_port) || 587 : current.smtp_port,
     smtp_secure !== undefined ? (smtp_secure ? 1 : 0) : current.smtp_secure,
     smtp_user !== undefined ? String(smtp_user).trim() : current.smtp_user,
-    smtp_pass ? String(smtp_pass) : current.smtp_pass,
+    smtp_pass ? encryptSecret(String(smtp_pass)) : current.smtp_pass,
     notify_on_assign !== undefined ? (notify_on_assign ? 1 : 0) : current.notify_on_assign,
     notify_on_update !== undefined ? (notify_on_update ? 1 : 0) : current.notify_on_update,
     notify_on_comment !== undefined ? (notify_on_comment ? 1 : 0) : current.notify_on_comment
@@ -1473,7 +1785,7 @@ app.get('/api/bootstrap', requireAuth, (req, res) => {
 });
 
 app.post('/api/spaces', requireAuth, (req, res) => {
-  const { name, key, description = '', color = '#0052CC' } = req.body;
+  const { name, key, description = '', color = '#2dbb99' } = req.body;
   if (!name?.trim() || !key?.trim()) {
     return res.status(400).json({ error: 'Space name and key are required.' });
   }
@@ -1502,7 +1814,7 @@ app.post('/api/projects', requireAuth, (req, res) => {
     description = '',
     lead_id = null,
     type = 'scrum',
-    avatar_color = '#0052CC',
+    avatar_color = '#2dbb99',
     github_repo = '',
     github_default_branch = 'main',
   } = req.body;
@@ -1567,7 +1879,7 @@ app.patch('/api/projects/:id/github', requireAuth, (req, res) => {
   `).run(
     github_repo !== undefined ? github_repo.trim() : null,
     github_default_branch !== undefined ? github_default_branch.trim() || 'main' : null,
-    github_token !== undefined ? github_token.trim() : null,
+    github_token !== undefined ? (github_token.trim() ? encryptSecret(github_token.trim()) : '') : null,
     project.id
   );
   res.json(sanitizeProject(db.prepare('SELECT * FROM projects WHERE id = ?').get(project.id)));
@@ -1706,6 +2018,9 @@ app.post('/api/issues', requireAuth, (req, res) => {
     working_hours !== '' && working_hours !== null && working_hours !== undefined && !Number.isNaN(Number(working_hours))
       ? Number(working_hours)
       : null;
+  if (status === 'PENDING_APPROVAL') {
+    return res.status(400).json({ error: 'Pending Approval cannot be set manually. Mark a task as Done to trigger the approval workflow.' });
+  }
   if (status === 'DONE' && parsedWorkingHours === null) {
     return res.status(400).json({ error: 'Cannot mark task as completed: Please add Working Hours first.' });
   }
@@ -1784,7 +2099,16 @@ app.patch('/api/issues/:id', requireAuth, (req, res) => {
   }
 
   const actorId = req.user.id;
-  const nextStatus = Object.prototype.hasOwnProperty.call(req.body, 'status')
+  if (
+    Object.prototype.hasOwnProperty.call(req.body, 'status') &&
+    req.body.status === 'PENDING_APPROVAL' &&
+    existing.status !== 'PENDING_APPROVAL'
+  ) {
+    return res.status(400).json({ error: 'Pending Approval cannot be set manually. Mark the task as Done to trigger the approval workflow.' });
+  }
+
+  let routedApprovalTeam = null;
+  const requestedStatus = Object.prototype.hasOwnProperty.call(req.body, 'status')
     ? req.body.status
     : existing.status;
   const nextWorkingHours = Object.prototype.hasOwnProperty.call(req.body, 'working_hours')
@@ -1793,16 +2117,30 @@ app.patch('/api/issues/:id', requireAuth, (req, res) => {
       : Number(req.body.working_hours)
     : existing.working_hours;
   if (
-    nextStatus === 'DONE' &&
+    (requestedStatus === 'DONE' || requestedStatus === 'PENDING_APPROVAL') &&
     (nextWorkingHours === null || nextWorkingHours === undefined || Number.isNaN(nextWorkingHours)) &&
     (Object.prototype.hasOwnProperty.call(req.body, 'status') ||
       Object.prototype.hasOwnProperty.call(req.body, 'working_hours'))
   ) {
     const msg =
-      existing.status === 'DONE' && Object.prototype.hasOwnProperty.call(req.body, 'working_hours')
+      (existing.status === 'DONE' || existing.status === 'PENDING_APPROVAL') &&
+      Object.prototype.hasOwnProperty.call(req.body, 'working_hours')
         ? 'Cannot remove Working Hours while the task is marked as completed.'
         : 'Cannot mark task as completed: Please add Working Hours first.';
     return res.status(400).json({ error: msg });
+  }
+
+  if (
+    req.user.system_role === 'user' &&
+    Object.prototype.hasOwnProperty.call(req.body, 'status') &&
+    req.body.status === 'DONE' &&
+    existing.status !== 'DONE'
+  ) {
+    const approvalTeam = findApprovalTeamForIssue(existing.project_id, actorId, existing.assignee_id);
+    if (approvalTeam) {
+      req.body.status = 'PENDING_APPROVAL';
+      routedApprovalTeam = approvalTeam;
+    }
   }
 
   const updatable = [
@@ -1894,6 +2232,14 @@ app.patch('/api/issues/:id', requireAuth, (req, res) => {
     updates.push("updated_at = datetime('now')");
   }
 
+  if (routedApprovalTeam) {
+    updates.push('approval_requested_by = ?', 'approval_team_id = ?', 'return_reason = ?');
+    params.push(actorId, routedApprovalTeam.id, '');
+  } else if (Object.prototype.hasOwnProperty.call(req.body, 'status') && req.body.status === 'DONE') {
+    updates.push('return_reason = ?');
+    params.push('');
+  }
+
   if (updates.length > 0) {
     if (!updates.includes("updated_at = datetime('now')")) {
       updates.push("updated_at = datetime('now')");
@@ -1902,7 +2248,16 @@ app.patch('/api/issues/:id', requireAuth, (req, res) => {
     db.prepare(`UPDATE issues SET ${updates.join(', ')} WHERE id = ?`).run(...params);
 
     const updated = db.prepare('SELECT * FROM issues WHERE id = ?').get(existing.id);
-    if (Object.prototype.hasOwnProperty.call(req.body, 'assignee_id') && updated.assignee_id && updated.assignee_id !== existing.assignee_id) {
+    if (routedApprovalTeam && routedApprovalTeam.vertical_lead_id) {
+      createNotification(
+        routedApprovalTeam.vertical_lead_id,
+        actorId,
+        updated.id,
+        updated.project_id,
+        'approval_requested',
+        `${req.user.name} completed ${updated.issue_key} ("${updated.title}") and sent it to you for approval`
+      );
+    } else if (Object.prototype.hasOwnProperty.call(req.body, 'assignee_id') && updated.assignee_id && updated.assignee_id !== existing.assignee_id) {
       createNotification(
         updated.assignee_id,
         actorId,
@@ -1931,6 +2286,103 @@ app.patch('/api/issues/:id', requireAuth, (req, res) => {
   res.json(parseIssue(db.prepare('SELECT * FROM issues WHERE id = ?').get(existing.id)));
 });
 
+function canApproveIssue(user, issue) {
+  if (!user || !issue) return false;
+  if (user.system_role === 'super_admin' || user.system_role === 'director') return true;
+  if (user.system_role !== 'vertical_lead') return false;
+  if (issue.approval_team_id) {
+    const team = db.prepare('SELECT vertical_lead_id FROM teams WHERE id = ?').get(issue.approval_team_id);
+    if (team?.vertical_lead_id === user.id) return true;
+  }
+  const leadTeam = db
+    .prepare(
+      `SELECT t.id FROM teams t
+       JOIN team_projects tp ON tp.team_id = t.id
+       WHERE tp.project_id = ? AND t.vertical_lead_id = ? LIMIT 1`
+    )
+    .get(issue.project_id, user.id);
+  return Boolean(leadTeam);
+}
+
+app.post('/api/issues/:id/approve', requireAuth, (req, res) => {
+  const existing = db.prepare('SELECT * FROM issues WHERE id = ? AND deleted_at IS NULL').get(req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Issue not found' });
+  if (!canApproveIssue(req.user, existing)) {
+    return res.status(403).json({ error: 'Only the team Vertical Lead, Director, or Super Admin can confirm completion.' });
+  }
+  if (existing.working_hours === null || existing.working_hours === undefined || Number.isNaN(Number(existing.working_hours))) {
+    return res.status(400).json({ error: 'Cannot mark task as completed: Working Hours must have a value.' });
+  }
+
+  db.prepare(
+    `UPDATE issues SET status = 'DONE', return_reason = '', updated_at = datetime('now') WHERE id = ?`
+  ).run(existing.id);
+  logActivity(existing.id, existing.project_id, req.user.id, 'updated', 'status', existing.status, 'DONE');
+
+  const updated = db.prepare('SELECT * FROM issues WHERE id = ?').get(existing.id);
+  const recipients = new Set();
+  if (existing.approval_requested_by) recipients.add(existing.approval_requested_by);
+  if (updated.assignee_id) recipients.add(updated.assignee_id);
+  if (updated.reporter_id) recipients.add(updated.reporter_id);
+  const parts = db.prepare('SELECT user_id FROM issue_participants WHERE issue_id = ?').all(existing.id);
+  for (const p of parts) recipients.add(p.user_id);
+  for (const rUid of recipients) {
+    createNotification(
+      rUid,
+      req.user.id,
+      updated.id,
+      updated.project_id,
+      'approval_confirmed',
+      `${req.user.name} confirmed completion of ${updated.issue_key}: "${updated.title}"`
+    );
+  }
+
+  res.json(parseIssue(updated));
+});
+
+app.post('/api/issues/:id/return', requireAuth, (req, res) => {
+  const existing = db.prepare('SELECT * FROM issues WHERE id = ? AND deleted_at IS NULL').get(req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Issue not found' });
+  if (!canApproveIssue(req.user, existing)) {
+    return res.status(403).json({ error: 'Only the team Vertical Lead, Director, or Super Admin can return a task.' });
+  }
+  const reason = String(req.body?.reason || '').trim();
+  db.prepare(
+    `UPDATE issues SET status = 'IN_PROGRESS', return_reason = ?, updated_at = datetime('now') WHERE id = ?`
+  ).run(reason, existing.id);
+  logActivity(
+    existing.id,
+    existing.project_id,
+    req.user.id,
+    'updated',
+    'status',
+    existing.status,
+    reason ? `IN_PROGRESS (Returned: ${reason})` : 'IN_PROGRESS (Returned)'
+  );
+
+  const updated = db.prepare('SELECT * FROM issues WHERE id = ?').get(existing.id);
+  const recipients = new Set();
+  if (existing.approval_requested_by) recipients.add(existing.approval_requested_by);
+  if (updated.assignee_id) recipients.add(updated.assignee_id);
+  if (updated.reporter_id) recipients.add(updated.reporter_id);
+  const parts = db.prepare('SELECT user_id FROM issue_participants WHERE issue_id = ?').all(existing.id);
+  for (const p of parts) recipients.add(p.user_id);
+  const reasonSuffix = reason ? `: ${reason}` : '';
+  for (const rUid of recipients) {
+    createNotification(
+      rUid,
+      req.user.id,
+      updated.id,
+      updated.project_id,
+      'approval_returned',
+      `${req.user.name} returned ${updated.issue_key} ("${updated.title}")${reasonSuffix}`,
+      { reason: reasonSuffix }
+    );
+  }
+
+  res.json(parseIssue(updated));
+});
+
 app.delete('/api/issues/:id', requireAuth, (req, res) => {
   const existing = db.prepare('SELECT * FROM issues WHERE id = ? AND deleted_at IS NULL').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Issue not found' });
@@ -1942,6 +2394,12 @@ app.delete('/api/issues/:id', requireAuth, (req, res) => {
     req.params.id
   );
   logActivity(existing.id, existing.project_id, req.user.id, 'deleted', null, null, existing.issue_key);
+  notifyIssueStakeholders(
+    existing,
+    req.user.id,
+    'task_deleted',
+    `${req.user.name} deleted ${existing.issue_key}: "${existing.title}"`
+  );
   res.json({ deleted: true });
 });
 
@@ -1955,7 +2413,7 @@ app.post('/api/issues/:id/branches', requireAuth, async (req, res) => {
   const repo = (req.body.repo || project?.github_repo || '').trim();
   const sourceBranch = (req.body.source_branch || project?.github_default_branch || 'main').trim();
   const branchName = (req.body.branch_name || '').trim().replace(/\s+/g, '-');
-  const tokenOverride = (req.body.github_token || project?.github_token || '').trim();
+  const tokenOverride = (req.body.github_token || decryptSecret(project?.github_token) || '').trim();
 
   if (!repo || !branchName) {
     return res.status(400).json({ error: 'GitHub repository (owner/repo) and branch name are required.' });
@@ -2017,9 +2475,9 @@ app.post('/api/issues/:id/branches', requireAuth, async (req, res) => {
   notifyIssueStakeholders(
     issue,
     req.user.id,
-    'updated',
+    'branch_created',
     `${req.user.name} created branch ${branchName} on ${issue.issue_key}`,
-    { fields: `branch ${branchName}` }
+    { branch_name: branchName }
   );
 
   const created = db.prepare(`
@@ -2201,6 +2659,11 @@ app.patch('/api/notifications/:id/read', requireAuth, (req, res) => {
   res.json({ ok: true });
 });
 
+app.patch('/api/notifications/:id/unread', requireAuth, (req, res) => {
+  db.prepare('UPDATE notifications SET is_read = 0 WHERE id = ? AND user_id = ?').run(req.params.id, req.user.id);
+  res.json({ ok: true });
+});
+
 app.post('/api/notifications/read-all', requireAuth, (req, res) => {
   db.prepare('UPDATE notifications SET is_read = 1 WHERE user_id = ?').run(req.user.id);
   res.json({ ok: true });
@@ -2209,7 +2672,7 @@ app.post('/api/notifications/read-all', requireAuth, (req, res) => {
 // ==================== PROJECT LABELS & CUSTOM FIELDS ====================
 
 app.post('/api/projects/:projectId/labels', requireAuth, (req, res) => {
-  const { name, color = '#0052CC' } = req.body;
+  const { name, color = '#2dbb99' } = req.body;
   if (!name?.trim()) return res.status(400).json({ error: 'Label name is required.' });
   const id = uid('lbl');
   try {

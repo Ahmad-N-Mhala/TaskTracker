@@ -84,6 +84,10 @@ export default function BoardView({
   const handleDrop = async (statusId) => {
     setDragOverCol(null);
     if (!draggedIssueId) return;
+    if (statusId === 'PENDING_APPROVAL') {
+      setDraggedIssueId(null);
+      return;
+    }
     const iss = issues.find((i) => i.id === draggedIssueId);
     setDraggedIssueId(null);
     if (iss && iss.status !== statusId) {
@@ -148,7 +152,7 @@ export default function BoardView({
             value={filterText}
             onChange={(e) => handleFilterTextChange(e.target.value)}
             placeholder="Search task, user, description..."
-            className="w-full h-8 pl-8 pr-2.5 text-[12.5px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px] focus:bg-white focus:border-[#4C9AFF] focus:outline-none"
+            className="w-full h-8 pl-8 pr-2.5 text-[12.5px] bg-[#FAFBFC] border border-[#DFE1E6] rounded-[3px] focus:bg-white focus:border-[#45CCA9] focus:outline-none"
           />
         </div>
 
@@ -166,7 +170,7 @@ export default function BoardView({
                 }}
                 title={`Filter by ${u.name}`}
                 className={`rounded-full transition cursor-pointer ${
-                  active ? 'ring-2 ring-[#0052CC] z-10 scale-110' : 'hover:z-10 hover:scale-105'
+                  active ? 'ring-2 ring-[#2dbb99] z-10 scale-110' : 'hover:z-10 hover:scale-105'
                 }`}
               >
                 <UserAvatar user={u} size={28} />
@@ -183,7 +187,7 @@ export default function BoardView({
           }}
           className={`h-8 px-2.5 rounded-[3px] text-[12.5px] font-medium transition cursor-pointer ${
             onlyMyIssues
-              ? 'bg-[#DEEBFF] text-[#0052CC]'
+              ? 'bg-[#E6F8F3] text-[#2dbb99]'
               : 'bg-[#F4F5F7] text-[#42526E] hover:bg-[#EBECF0]'
           }`}
         >
@@ -225,7 +229,7 @@ export default function BoardView({
               );
               window.history.replaceState(window.history.state, '', url.pathname + url.search);
             }}
-            className="text-[12px] text-[#0052CC] hover:underline cursor-pointer"
+            className="text-[12px] text-[#2dbb99] hover:underline cursor-pointer"
           >
             Clear filters
           </button>
@@ -248,7 +252,7 @@ export default function BoardView({
                 onDragLeave={() => setDragOverCol(null)}
                 onDrop={() => handleDrop(col.id)}
                 className={`bg-[#F4F5F7]/90 rounded-[6px] p-2.5 flex flex-col min-h-[420px] transition ${
-                  isOver ? 'ring-2 ring-[#4C9AFF] bg-[#E9F2FF]' : ''
+                  isOver ? 'ring-2 ring-[#45CCA9] bg-[#EBF9F5]' : ''
                 }`}
               >
                 {/* Column Header */}
@@ -285,11 +289,11 @@ export default function BoardView({
                             setDragOverCol(null);
                           }}
                           onClick={() => onSelectIssue(iss.id)}
-                          className={`bg-white rounded-[6px] p-3.5 shadow-[0_1px_2px_rgba(9,30,66,0.06)] border border-[#DFE1E6] hover:shadow-sm hover:border-[#B3D4FF] cursor-pointer transition-all group ${
-                            isDragging ? 'opacity-50 scale-[0.98] ring-2 ring-[#4C9AFF]' : ''
+                          className={`bg-white rounded-[6px] p-3.5 shadow-[0_1px_2px_rgba(9,30,66,0.06)] border border-[#DFE1E6] hover:shadow-sm hover:border-[#A8E6D6] cursor-pointer transition-all group ${
+                            isDragging ? 'opacity-50 scale-[0.98] ring-2 ring-[#45CCA9]' : ''
                           }`}
                         >
-                        <div className="text-[13.5px] font-medium text-[#172B4D] leading-snug mb-2.5 group-hover:text-[#0052CC]">
+                        <div className="text-[13.5px] font-medium text-[#172B4D] leading-snug mb-2.5 group-hover:text-[#2dbb99]">
                           {iss.title}
                         </div>
 
@@ -356,7 +360,7 @@ export default function BoardView({
                             {iss.working_hours !== null && iss.working_hours !== undefined && (
                               <span
                                 title="Working hours"
-                                className="text-[11px] font-medium bg-[#E9F2FF] text-[#0747A6] px-1.5 py-0.2 rounded"
+                                className="text-[11px] font-medium bg-[#EBF9F5] text-[#1E8A70] px-1.5 py-0.2 rounded"
                               >
                                 {iss.working_hours}h
                               </span>
@@ -393,7 +397,7 @@ export default function BoardView({
 
                 {/* Quick Create */}
                 {quickAddCol === col.id ? (
-                  <form onSubmit={(e) => handleQuickSubmit(e, col.id)} className="mt-2 bg-white p-2 rounded-[3px] border border-[#4C9AFF] shadow-xs">
+                  <form onSubmit={(e) => handleQuickSubmit(e, col.id)} className="mt-2 bg-white p-2 rounded-[3px] border border-[#45CCA9] shadow-xs">
                     <input
                       type="text"
                       autoFocus
@@ -415,13 +419,13 @@ export default function BoardView({
                       </button>
                       <button
                         type="submit"
-                        className="px-2.5 py-1 text-[12px] font-semibold bg-[#0052CC] text-white rounded cursor-pointer"
+                        className="px-2.5 py-1 text-[12px] font-semibold bg-[#2dbb99] text-white rounded cursor-pointer"
                       >
                         Create
                       </button>
                     </div>
                   </form>
-                ) : (
+                ) : !col.systemOnly ? (
                   <button
                     onClick={() => {
                       setQuickAddCol(col.id);
@@ -432,7 +436,7 @@ export default function BoardView({
                     <Plus size={14} />
                     Create issue
                   </button>
-                )}
+                ) : null}
               </div>
             );
           })}

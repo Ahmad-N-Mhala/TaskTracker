@@ -45,7 +45,7 @@ function getBarColor(status, isOverdue) {
     case 'IN_REVIEW':
       return { bar: '#6554C0', bg: '#EAE6FF', text: '#403294' };
     case 'IN_PROGRESS':
-      return { bar: '#0052CC', bg: '#DEEBFF', text: '#0747A6' };
+      return { bar: '#2dbb99', bg: '#E6F8F3', text: '#1E8A70' };
     default:
       return { bar: '#6B778C', bg: '#EBECF0', text: '#42526E' };
   }
@@ -349,12 +349,12 @@ export default function GanttChartView({
   };
 
   return (
-    <div className="p-6 max-w-[1440px] mx-auto space-y-5">
+    <div className="p-6 w-full space-y-5">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-[22px] font-semibold text-[#172B4D] tracking-tight flex items-center gap-2">
-            <GanttChartSquare size={22} className="text-[#0052CC]" />
+            <GanttChartSquare size={22} className="text-[#2dbb99]" />
             Project Gantt Chart
           </h1>
           <p className="text-[13px] text-[#5E6C84] mt-0.5">
@@ -419,7 +419,7 @@ export default function GanttChartView({
           <span className="w-3 h-2 rounded-sm bg-[#6B778C]" /> To Do
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="w-3 h-2 rounded-sm bg-[#0052CC]" /> In Progress
+          <span className="w-3 h-2 rounded-sm bg-[#2dbb99]" /> In Progress
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span className="w-3 h-2 rounded-sm bg-[#6554C0]" /> In Review
@@ -492,7 +492,7 @@ export default function GanttChartView({
                           )}
                           <span
                             className="w-6 h-6 rounded-[4px] text-[10px] font-bold text-white flex items-center justify-center shrink-0"
-                            style={{ backgroundColor: project.avatar_color || '#0052CC' }}
+                            style={{ backgroundColor: project.avatar_color || '#2dbb99' }}
                           >
                             {project.key.slice(0, 3)}
                           </span>
@@ -506,7 +506,7 @@ export default function GanttChartView({
                           </div>
                         </div>
 
-                        <span className="text-[11.5px] font-bold px-2 py-0.5 rounded-full bg-[#E9F2FF] text-[#0747A6] shrink-0">
+                        <span className="text-[11.5px] font-bold px-2 py-0.5 rounded-full bg-[#EBF9F5] text-[#1E8A70] shrink-0">
                           {pct}%
                         </span>
                       </div>
@@ -521,12 +521,12 @@ export default function GanttChartView({
                         )}
                         {projGeom ? (
                           <div
-                            className="absolute h-6 rounded-[4px] border border-[#0052CC]/30 bg-[#DEEBFF] overflow-hidden flex items-center shadow-2xs"
+                            className="absolute h-6 rounded-[4px] border border-[#2dbb99]/30 bg-[#E6F8F3] overflow-hidden flex items-center shadow-2xs"
                             style={{ left: projGeom.left, width: projGeom.width }}
                             title={`${project.name}: ${formatShortDate(start?.toISOString().slice(0, 10))} – ${formatShortDate(end?.toISOString().slice(0, 10))} (${pct}%)`}
                           >
                             <div
-                              className="h-full bg-[#0052CC] transition-all"
+                              className="h-full bg-[#2dbb99] transition-all"
                               style={{ width: `${pct}%` }}
                             />
                             <span className="absolute inset-0 px-2 flex items-center text-[11px] font-semibold text-[#172B4D] truncate">
@@ -643,7 +643,7 @@ export default function GanttChartView({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Filter project, task, user, description..."
-              className="w-full h-8 pl-8 pr-2.5 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px] focus:outline-none focus:border-[#0052CC]"
+              className="w-full h-8 pl-8 pr-2.5 text-[12.5px] bg-white border border-[#DFE1E6] rounded-[4px] focus:outline-none focus:border-[#2dbb99]"
             />
           </div>
         </div>
